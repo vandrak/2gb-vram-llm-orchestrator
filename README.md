@@ -1,4 +1,6 @@
-# micro-vram-edge-node
+# 2gb-vram-llm-orchestrator
+
+> **TL;DR:** Running 5 local LLMs + VLM on a 2014 2 GB VRAM GPU (GTX 850M) without OOMs, keeping **0 MiB idle VRAM** (33–34 °C), and fixing `q4_0` KV cache repetition loops.
 
 Reference architecture, configuration templates, and empirical benchmarks for running multi-model local LLM inference and deterministic orchestration on a **2 GB VRAM** legacy laptop GPU.
 
@@ -13,7 +15,7 @@ Reference architecture, configuration templates, and empirical benchmarks for ru
 
 ---
 
-## Architecture: Why `llama-swap` Over Native Multi-Model Routing
+## Why `llama-swap` Beats In-Process Routing on Low VRAM
 
 On 2 GB VRAM hardware, keeping multiple models resident or relying on in-process dynamic unloading risks Vulkan memory fragmentation and sudden out-of-memory (OOM) crashes. This architecture places [`llama-swap`](https://github.com/mostlygeek/llama-swap) in front of `llama-server` with an `exclusive: true` swap group:
 
@@ -48,7 +50,7 @@ Client / Orchestrator
 | `patch-4b` | DR-Tulu2 4B `IQ3_M` | 22 | `q8_0` | 8192 | 1751–1844 MiB | Partial offload (`-ngl 26` OOMs); `4.01 tok/s`, `48 °C` |
 | `vision-256m` | SmolVLM2 256M `Q8_0` | 99 | `f16` | 8192 | < 1900 MiB | Compact multimodal + `mmproj` |
 
-### 2. KV Cache Quantization Diagnosis (`coder-1.5b`, `-c 8192`)
+### 2. Fixing `q4_0` KV Cache Repetition Loops on Vulkan (`coder-1.5b`, `-c 8192`)
 
 Under Vulkan at `-c 8192`, `q4_0` KV cache caused severe repetition loops (`for for for...`) and premature 1-token stops on `coder-1.5b`. Controlled 3-arm A/B testing across 10 deterministic coding tasks (`temperature=0`, `seed=42`, `ngram-mod` off):
 
@@ -97,7 +99,7 @@ See [`docs/benchmarks.md`](docs/benchmarks.md) for the full methodology, includi
 
 ---
 
-## Setup and Adaptation (2 GB – 4 GB Legacy GPUs)
+## 2 GB VRAM / 4 GB VRAM Tuning and Setup
 
 1. **Build `llama.cpp` with Vulkan (or CUDA if supported):**
    Enable native CPU flags (`-DGGML_NATIVE=ON -DGGML_CPU_REPACK=ON`) so partially offloaded layers (`-ngl < 99`) execute efficiently on CPU.
@@ -114,6 +116,30 @@ See [`docs/benchmarks.md`](docs/benchmarks.md) for the full methodology, includi
 4. **Verify Orchestration Skeleton Offline:**
    ```bash
    python3 src/draft_and_patch.py --self-test
+   ```
+   Expected output:
+   ```text
+   SELF_TEST OK draft_and_patch=patch(patch-4b) arbiter_candidate=1
+   ```
+5. **Check Node Health Probe (`GET http://127.0.0.1:8081/health`):**
+   ```json
+   {
+     "timestamp": "2026-12-07T12:00:00+0000",
+     "hostname": "edge-node",
+     "llama_swap": {
+       "unit": "active",
+       "port": 8080,
+       "port_open": true
+     },
+     "disk_free_gib": 142.5,
+     "gpu": {
+       "available": "true",
+       "temp_c": "33",
+       "vram_used_mib": "0",
+       "vram_total_mib": "2048",
+       "util_pct": "0"
+     }
+   }
    ```
 
 ---

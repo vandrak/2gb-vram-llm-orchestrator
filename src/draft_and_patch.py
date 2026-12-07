@@ -18,7 +18,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import urllib.error
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional
 
@@ -68,12 +67,19 @@ def validate_code(code: str, filename: str) -> Dict[str, Any]:
             return {"ok": False, "validator": "json.loads", "error": str(exc)}
 
     if ext == ".py":
-        with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as tmp:
-            tmp.write(code)
-            tmp_path = tmp.name
-        try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = os.path.join(tmpdir, "draft.py")
+            pyc_path = os.path.join(tmpdir, "draft.pyc")
+            with open(tmp_path, "w", encoding="utf-8") as tmp:
+                tmp.write(code)
             proc = subprocess.run(
-                [sys.executable, "-m", "py_compile", tmp_path],
+                [
+                    sys.executable,
+                    "-c",
+                    "import py_compile, sys; py_compile.compile(sys.argv[1], cfile=sys.argv[2], doraise=True)",
+                    tmp_path,
+                    pyc_path,
+                ],
                 capture_output=True,
                 text=True,
                 timeout=VALIDATOR_TIMEOUT_S,
@@ -81,11 +87,6 @@ def validate_code(code: str, filename: str) -> Dict[str, Any]:
             if proc.returncode == 0:
                 return {"ok": True, "validator": "py_compile", "error": ""}
             return {"ok": False, "validator": "py_compile", "error": proc.stderr or proc.stdout}
-        finally:
-            try:
-                os.remove(tmp_path)
-            except OSError:
-                pass
 
     return {"ok": True, "validator": "basic", "error": ""}
 
