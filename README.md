@@ -1,8 +1,8 @@
 # 2gb-vram-llm-orchestrator
 
-> **TL;DR:** Running 5 local LLMs + VLM on a 2014 2 GB VRAM GPU (GTX 850M) without OOMs, keeping **0 MiB idle VRAM** (33–34 °C), and fixing `q4_0` KV cache repetition loops.
+> **TL;DR:** Configuration templates and measured benchmarks for 5 model profiles (4 text LLMs + 1 VLM) under a **1900 MiB VRAM ceiling** on a 2014 2 GB GPU (GTX 850M, Linux + Vulkan), with **0 MiB idle VRAM** (`33–34 °C`) via `llama-swap` process teardown.
 
-Reference architecture, configuration templates, and empirical benchmarks for running multi-model local LLM inference and deterministic orchestration on a **2 GB VRAM** legacy laptop GPU.
+Reference setup for multi-model local inference on legacy low-VRAM hardware with `llama.cpp` (Vulkan) and `llama-swap`. Includes a 5-profile swap configuration, A/B measurements of `q4_0` KV cache repetition loops, a stdlib-only draft-and-patch script and `systemd` units.
 
 ## Hardware Profile
 
@@ -143,6 +143,17 @@ See [`docs/benchmarks.md`](docs/benchmarks.md) for the full methodology, includi
    ```
 
 ---
+
+## FAQ
+
+**Can several local LLMs share a 2 GB VRAM GPU?**
+Yes, one at a time: `llama-swap` with an `exclusive: true` group and a 120 s idle `ttl`. Process teardown returns VRAM to `0 / 2048 MiB` when idle.
+
+**Why did `q4_0` KV cache fail on `coder-1.5b` under Vulkan?**
+In a 10-task deterministic coding test (`-c 8192`, `temperature=0`, `seed=42`), `q4_0` passed 1/10 with repetition loops and early stops. `f16` (1243 MiB) and `q8_0` (1141 MiB) both passed 10/10.
+
+**Does this work on 4 GB VRAM GPUs?**
+Not measured. The same layout should apply, with room to raise `-ngl` or keep `f16` KV cache on more profiles.
 
 ## License
 
