@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" font-family="Segoe UI,Helvetica,Arial,sans-serif" role="img" aria-label="2GB VRAM LLM orchestrator logo">
+<title>2GB VRAM LLM orchestrator logo</title>
+<rect width="256" height="256" rx="48" fill="#0d1117"/>
+<rect x="60" y="60" width="136" height="136" rx="18" fill="none" stroke="#3fb950" stroke-width="12"/>
+<path d="M92 32v26" stroke="#3fb950" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M92 198v26" stroke="#3fb950" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M32 92h26" stroke="#3fb950" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M198 92h26" stroke="#3fb950" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M128 32v26" stroke="#3fb950" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M128 198v26" stroke="#3fb950" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M32 128h26" stroke="#3fb950" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M198 128h26" stroke="#3fb950" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M164 32v26" stroke="#3fb950" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M164 198v26" stroke="#3fb950" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M32 164h26" stroke="#3fb950" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M198 164h26" stroke="#3fb950" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="128" y="138" font-size="44" fill="#e6edf3" text-anchor="middle" font-weight="800" xml:space="preserve">2GB</text>
+<text x="128" y="170" font-size="22" fill="#8b949e" text-anchor="middle" font-weight="600" xml:space="preserve">VRAM</text>
+</svg>

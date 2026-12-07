@@ -1,3 +1,5 @@
+<img src="docs/img/logo.svg" width="96" alt="2GB VRAM LLM orchestrator logo">
+
 # 2gb-vram-llm-orchestrator
 
 > **TL;DR:** Configuration templates and measured benchmarks for 5 model profiles (4 text LLMs + 1 VLM) under a **1900 MiB VRAM ceiling** on a 2014 2 GB GPU (GTX 850M, Linux + Vulkan), with **0 MiB idle VRAM** (`33–34 °C`) via `llama-swap` process teardown.
