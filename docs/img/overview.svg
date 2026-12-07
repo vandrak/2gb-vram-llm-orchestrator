@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675" font-family="Segoe UI,Helvetica,Arial,sans-serif" role="img" aria-labelledby="t d">
+<title id="t">2 GB VRAM LLM orchestrator: measured VRAM per profile and KV cache results</title>
+<desc id="d">coder-1.5b 1243 MiB, qwen3-1.7b 1163 MiB, lfm3-1.7b about 1180 MiB, patch-4b 1751 to 1844 MiB, vision-256m under 1900 MiB. q4_0 KV cache passed 1 of 10 tasks; q8_0 and f16 passed 10 of 10.</desc>
+<rect width="1200" height="675" rx="16" fill="#0d1117"/>
+<text x="40.0" y="56" font-size="32" fill="#e6edf3" text-anchor="start" font-weight="700">5 model profiles on a 2 GB GPU</text>
+<text x="40.0" y="86" font-size="17" fill="#8b949e" text-anchor="start" font-weight="400">GTX 850M (2014) · Linux + Vulkan · llama.cpp + llama-swap · one model loaded at a time</text>
+<rect x="40.0" y="110" width="1120.0" height="330" rx="12" fill="#161b22" />
+<text x="64.0" y="142" font-size="18" fill="#e6edf3" text-anchor="start" font-weight="600">Measured VRAM per profile (MiB)</text>
+<line x1="250.0" y1="160" x2="250.0" y2="400" stroke="#30363d"/>
+<text x="250.0" y="422" font-size="13" fill="#8b949e" text-anchor="middle" font-weight="400">0</text>
+<line x1="445.3" y1="160" x2="445.3" y2="400" stroke="#30363d"/>
+<text x="445.3" y="422" font-size="13" fill="#8b949e" text-anchor="middle" font-weight="400">500</text>
+<line x1="640.6" y1="160" x2="640.6" y2="400" stroke="#30363d"/>
+<text x="640.6" y="422" font-size="13" fill="#8b949e" text-anchor="middle" font-weight="400">1000</text>
+<line x1="835.9" y1="160" x2="835.9" y2="400" stroke="#30363d"/>
+<text x="835.9" y="422" font-size="13" fill="#8b949e" text-anchor="middle" font-weight="400">1500</text>
+<line x1="992.2" y1="156" x2="992.2" y2="400" stroke="#f85149" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="992.2" y="422" font-size="13" fill="#f85149" text-anchor="middle" font-weight="600">1900 ceiling</text>
+<line x1="1050.0" y1="160" x2="1050.0" y2="400" stroke="#8b949e"/>
+<text x="1058.0" y="168" font-size="13" fill="#8b949e" text-anchor="start" font-weight="400">2048</text>
+<text x="64.0" y="179" font-size="16" fill="#e6edf3" text-anchor="start" font-weight="600">coder-1.5b</text>
+<text x="64.0" y="197" font-size="12" fill="#8b949e" text-anchor="start" font-weight="400">f16 KV · ngl 99</text>
+<rect x="250.0" y="169" width="485.5" height="28" rx="4" fill="#3fb950" />
+<text x="260.0" y="188" font-size="14" fill="#0d1117" text-anchor="start" font-weight="700">1243 MiB</text>
+<text x="64.0" y="227" font-size="16" fill="#e6edf3" text-anchor="start" font-weight="600">qwen3-1.7b</text>
+<text x="64.0" y="245" font-size="12" fill="#8b949e" text-anchor="start" font-weight="400">q8_0 KV · ngl 99</text>
+<rect x="250.0" y="217" width="454.3" height="28" rx="4" fill="#3fb950" />
+<text x="260.0" y="236" font-size="14" fill="#0d1117" text-anchor="start" font-weight="700">1163 MiB</text>
+<text x="64.0" y="275" font-size="16" fill="#e6edf3" text-anchor="start" font-weight="600">lfm3-1.7b</text>
+<text x="64.0" y="293" font-size="12" fill="#8b949e" text-anchor="start" font-weight="400">f16 KV · ngl 99</text>
+<rect x="250.0" y="265" width="460.9" height="28" rx="4" fill="#3fb950" />
+<text x="260.0" y="284" font-size="14" fill="#0d1117" text-anchor="start" font-weight="700">~1180 MiB</text>
+<text x="64.0" y="323" font-size="16" fill="#e6edf3" text-anchor="start" font-weight="600">patch-4b</text>
+<text x="64.0" y="341" font-size="12" fill="#8b949e" text-anchor="start" font-weight="400">q8_0 KV · ngl 22</text>
+<rect x="250.0" y="313" width="684.0" height="28" rx="4" fill="#d29922" />
+<rect x="934.0" y="313" width="36.3" height="28" rx="0" fill="#d29922" opacity="0.5"/>
+<text x="260.0" y="332" font-size="14" fill="#0d1117" text-anchor="start" font-weight="700">1751–1844 MiB</text>
+<text x="64.0" y="371" font-size="16" fill="#e6edf3" text-anchor="start" font-weight="600">vision-256m</text>
+<text x="64.0" y="389" font-size="12" fill="#8b949e" text-anchor="start" font-weight="400">f16 KV · ngl 99</text>
+<rect x="250.0" y="361" width="742.2" height="28" rx="4" fill="none" stroke="#8b949e" stroke-dasharray="4 4"/>
+<text x="262.0" y="380" font-size="14" fill="#8b949e" text-anchor="start" font-weight="400">&lt; 1900 (upper bound only)</text>
+<rect x="40.0" y="456" width="550.0" height="190" rx="12" fill="#161b22" />
+<text x="64.0" y="488" font-size="18" fill="#e6edf3" text-anchor="start" font-weight="600">KV cache vs. coding tasks passed</text>
+<text x="64.0" y="510" font-size="13" fill="#8b949e" text-anchor="start" font-weight="400">coder-1.5b · -c 8192 · temperature 0 · seed 42</text>
+<text x="64.0" y="546" font-size="16" fill="#e6edf3" text-anchor="start" font-weight="600">f16</text>
+<rect x="130.0" y="531" width="20.0" height="20" rx="4" fill="#3fb950" />
+<rect x="156.0" y="531" width="20.0" height="20" rx="4" fill="#3fb950" />
+<rect x="182.0" y="531" width="20.0" height="20" rx="4" fill="#3fb950" />
+<rect x="208.0" y="531" width="20.0" height="20" rx="4" fill="#3fb950" />
+<rect x="234.0" y="531" width="20.0" height="20" rx="4" fill="#3fb950" />
+<rect x="260.0" y="531" width="20.0" height="20" rx="4" fill="#3fb950" />
+<rect x="286.0" y="531" width="20.0" height="20" rx="4" fill="#3fb950" />
+<rect x="312.0" y="531" width="20.0" height="20" rx="4" fill="#3fb950" />
+<rect x="338.0" y="531" width="20.0" height="20" rx="4" fill="#3fb950" />
+<rect x="364.0" y="531" width="20.0" height="20" rx="4" fill="#3fb950" />
+<text x="402.0" y="546" font-size="16" fill="#3fb950" text-anchor="start" font-weight="700">10/10</text>
+<text x="466.0" y="546" font-size="13" fill="#8b949e" text-anchor="start" font-weight="400">1243 MiB</text>
+<text x="64.0" y="582" font-size="16" fill="#e6edf3" text-anchor="start" font-weight="600">q8_0</text>
+<rect x="130.0" y="567" width="20.0" height="20" rx="4" fill="#58a6ff" />
+<rect x="156.0" y="567" width="20.0" height="20" rx="4" fill="#58a6ff" />
+<rect x="182.0" y="567" width="20.0" height="20" rx="4" fill="#58a6ff" />
+<rect x="208.0" y="567" width="20.0" height="20" rx="4" fill="#58a6ff" />
+<rect x="234.0" y="567" width="20.0" height="20" rx="4" fill="#58a6ff" />
+<rect x="260.0" y="567" width="20.0" height="20" rx="4" fill="#58a6ff" />
+<rect x="286.0" y="567" width="20.0" height="20" rx="4" fill="#58a6ff" />
+<rect x="312.0" y="567" width="20.0" height="20" rx="4" fill="#58a6ff" />
+<rect x="338.0" y="567" width="20.0" height="20" rx="4" fill="#58a6ff" />
+<rect x="364.0" y="567" width="20.0" height="20" rx="4" fill="#58a6ff" />
+<text x="402.0" y="582" font-size="16" fill="#58a6ff" text-anchor="start" font-weight="700">10/10</text>
+<text x="466.0" y="582" font-size="13" fill="#8b949e" text-anchor="start" font-weight="400">1141 MiB</text>
+<text x="64.0" y="618" font-size="16" fill="#e6edf3" text-anchor="start" font-weight="600">q4_0</text>
+<rect x="130.0" y="603" width="20.0" height="20" rx="4" fill="#f85149" />
+<rect x="156.0" y="603" width="20.0" height="20" rx="4" fill="#30363d" />
+<rect x="182.0" y="603" width="20.0" height="20" rx="4" fill="#30363d" />
+<rect x="208.0" y="603" width="20.0" height="20" rx="4" fill="#30363d" />
+<rect x="234.0" y="603" width="20.0" height="20" rx="4" fill="#30363d" />
+<rect x="260.0" y="603" width="20.0" height="20" rx="4" fill="#30363d" />
+<rect x="286.0" y="603" width="20.0" height="20" rx="4" fill="#30363d" />
+<rect x="312.0" y="603" width="20.0" height="20" rx="4" fill="#30363d" />
+<rect x="338.0" y="603" width="20.0" height="20" rx="4" fill="#30363d" />
+<rect x="364.0" y="603" width="20.0" height="20" rx="4" fill="#30363d" />
+<text x="402.0" y="618" font-size="16" fill="#f85149" text-anchor="start" font-weight="700">1/10</text>
+<text x="466.0" y="618" font-size="13" fill="#8b949e" text-anchor="start" font-weight="400">1085 MiB</text>
+<rect x="610.0" y="456" width="550.0" height="190" rx="12" fill="#161b22" />
+<text x="634.0" y="488" font-size="18" fill="#e6edf3" text-anchor="start" font-weight="600">Swap cycle</text>
+<rect x="634.0" y="506" width="150.0" height="62" rx="8" fill="#0d1117" stroke="#58a6ff"/>
+<text x="709.0" y="532" font-size="16" fill="#58a6ff" text-anchor="middle" font-weight="700">Request</text>
+<text x="709.0" y="553" font-size="12" fill="#8b949e" text-anchor="middle" font-weight="400">API call names a model</text>
+<text x="797.0" y="543" font-size="20" fill="#8b949e" text-anchor="middle" font-weight="400">→</text>
+<rect x="810.0" y="506" width="150.0" height="62" rx="8" fill="#0d1117" stroke="#3fb950"/>
+<text x="885.0" y="532" font-size="16" fill="#3fb950" text-anchor="middle" font-weight="700">Load one</text>
+<text x="885.0" y="553" font-size="12" fill="#8b949e" text-anchor="middle" font-weight="400">exclusive group</text>
+<text x="973.0" y="543" font-size="20" fill="#8b949e" text-anchor="middle" font-weight="400">→</text>
+<rect x="986.0" y="506" width="150.0" height="62" rx="8" fill="#0d1117" stroke="#d29922"/>
+<text x="1061.0" y="532" font-size="16" fill="#d29922" text-anchor="middle" font-weight="700">Idle 120 s</text>
+<text x="1061.0" y="553" font-size="12" fill="#8b949e" text-anchor="middle" font-weight="400">process torn down</text>
+<text x="634.0" y="612" font-size="30" fill="#3fb950" text-anchor="start" font-weight="700">0 MiB</text>
+<text x="742.0" y="612" font-size="15" fill="#8b949e" text-anchor="start" font-weight="400">idle VRAM</text>
+<text x="900.0" y="612" font-size="30" fill="#3fb950" text-anchor="start" font-weight="700">33–34 °C</text>
+<text x="1048.0" y="612" font-size="15" fill="#8b949e" text-anchor="start" font-weight="400">idle GPU</text>
+</svg>

@@ -4,6 +4,8 @@
 
 Reference setup for multi-model local inference on legacy low-VRAM hardware with `llama.cpp` (Vulkan) and `llama-swap`. Includes a 5-profile swap configuration, A/B measurements of `q4_0` KV cache repetition loops, a stdlib-only draft-and-patch script and `systemd` units.
 
+![Measured VRAM per model profile under a 1900 MiB ceiling, KV cache test results (f16 10/10, q8_0 10/10, q4_0 1/10) and the llama-swap load and teardown cycle](docs/img/overview.svg)
+
 ## Hardware Profile
 
 - **Machine:** 2014 ASUS Laptop (Edge Node)
