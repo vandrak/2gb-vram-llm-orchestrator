@@ -1,0 +1,12 @@
+[Unit]
+Description=llama-swap Model Router (Exclusive 2 GB VRAM Group)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/llama-swap -config %h/.config/llama-swap/config.yaml -listen 127.0.0.1:8080
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

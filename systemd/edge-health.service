@@ -1,0 +1,15 @@
+[Unit]
+Description=Lightweight Edge Node HTTP Health Probe
+After=llama-swap.service
+
+[Service]
+Type=simple
+Environment=EDGE_HEALTH_HOST=127.0.0.1
+Environment=EDGE_HEALTH_PORT=8081
+Environment=EDGE_SWAP_URL=http://127.0.0.1:8080
+ExecStart=/usr/bin/python3 %h/edge-node/systemd/edge-health.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

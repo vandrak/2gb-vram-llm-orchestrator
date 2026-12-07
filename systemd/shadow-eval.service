@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly Shadow Evaluation (Default DRY-RUN)
+
+[Service]
+Type=oneshot
+Nice=19
+Environment=SHADOW_EVAL_DRY_RUN=1
+# Replace with your local shadow-build / paired llama-bench evaluation script.
+# Keep DRY-RUN=1 by default so no production binary or symlink is modified automatically.
+ExecStart=/usr/bin/bash -c 'echo "DRY-RUN: check upstream llama.cpp release tags without modifying active binary"'

@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Model weights & caches (never commit weights)
+*.gguf
+*.bin
+*.onnx
+*.safetensors
+*.pt
+*.pth
+models/
+slot-cache/
+
+# Environment, secrets, logs & backups
+.env
+.env.*
+*.key
+*.pem
+*.log
+*.bak*
+*.tmp
+results/
+failed-manual-review/
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

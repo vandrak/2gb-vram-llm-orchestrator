@@ -1,0 +1,87 @@
+# Example llama-swap configuration for a 2 GB VRAM GPU (e.g., GTX 850M Maxwell)
+#
+# Key design choices:
+# - Exclusive swap group ensures only one model occupies VRAM at a time.
+# - OS-level process teardown after TTL guarantees 0 MiB idle VRAM.
+# - Per-model -ngl and KV cache quantization prevent OOM and repetition loops
+#   within a strict <= 1900 MiB VRAM ceiling (leaving ~148 MiB display/driver headroom).
+#
+# Replace /path/to/... placeholders with your local binary and model paths.
+
+healthCheckTimeout: 180
+startPort: 18000
+
+models:
+  # Profile 1: Fast 1.5B coding/drafting model (f16 KV required to prevent repetition loops)
+  "coder-1.5b":
+    ttl: 120
+    aliases:
+      - coder
+      - draft
+    cmd: |
+      env LD_LIBRARY_PATH=/path/to/llama.cpp/bin \
+      /path/to/llama.cpp/bin/llama-server \
+      -m /path/to/models/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf \
+      --host 127.0.0.1 --port ${PORT} \
+      -ngl 99 -c 8192 --cache-type-k f16 --cache-type-v f16 -t 2 -fa auto \
+      --slot-save-path /path/to/slot-cache/coder-1.5b/
+
+  # Profile 2: General 1.7B reasoning/structured-output model (q8_0 KV fits under 1900 MiB)
+  "qwen3-1.7b":
+    ttl: 120
+    cmd: |
+      env LD_LIBRARY_PATH=/path/to/llama.cpp/bin \
+      /path/to/llama.cpp/bin/llama-server \
+      -m /path/to/models/Qwen3-1.7B-Q4_K_M.gguf \
+      --host 127.0.0.1 --port ${PORT} \
+      -ngl 99 -c 8192 --cache-type-k q8_0 --cache-type-v q8_0 -t 2 -fa auto \
+      --slot-save-path /path/to/slot-cache/qwen3-1.7b/
+
+  # Profile 3: Hybrid/recurrent 1.7B model (f16 KV)
+  "lfm3-1.7b":
+    ttl: 120
+    cmd: |
+      env LD_LIBRARY_PATH=/path/to/llama.cpp/bin \
+      /path/to/llama.cpp/bin/llama-server \
+      -m /path/to/models/LFM3-1.7B-Q4_K_M.gguf \
+      --host 127.0.0.1 --port ${PORT} \
+      -ngl 99 -c 8192 --cache-type-k f16 --cache-type-v f16 -t 2 -fa auto \
+      --slot-save-path /path/to/slot-cache/lfm3-1.7b/
+
+  # Profile 4: Higher-capacity 4B patch/repair model (partial offload -ngl 22 + q8_0 KV)
+  # Note: -ngl 26 OOMs on 2 GB VRAM at -c 8192; -ngl 22 peaks at ~1751 MiB.
+  "patch-4b":
+    ttl: 120
+    aliases:
+      - fixer
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    env:
+      - "LD_LIBRARY_PATH=/path/to/llama.cpp/bin"
+    cmd: |
+      /path/to/llama.cpp/bin/llama-server \
+      --host 127.0.0.1 --port ${PORT} \
+      -m /path/to/models/DR-Tulu2-4B-IQ3_M.gguf \
+      -ngl 22 -c 8192 --cache-type-k q8_0 --cache-type-v q8_0 -t 4 -fa auto
+
+  # Profile 5: Compact vision-language model (256M Q8_0 + mmproj)
+  "vision-256m":
+    ttl: 120
+    cmd: |
+      env LD_LIBRARY_PATH=/path/to/llama.cpp/bin \
+      /path/to/llama.cpp/bin/llama-server \
+      -m /path/to/models/SmolVLM2-256M-Video-Instruct-Q8_0.gguf \
+      --mmproj /path/to/models/mmproj-SmolVLM2-256M-Video-Instruct-Q8_0.gguf \
+      --host 127.0.0.1 --port ${PORT} \
+      -ngl 99 -c 8192 --cache-type-k f16 --cache-type-v f16 -t 2 -fa auto
+
+groups:
+  swap:
+    swap: true
+    exclusive: true
+    members:
+      - coder-1.5b
+      - qwen3-1.7b
+      - lfm3-1.7b
+      - patch-4b
+      - vision-256m

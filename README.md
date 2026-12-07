@@ -1,0 +1,123 @@
+# micro-vram-edge-node
+
+Reference architecture, configuration templates, and empirical benchmarks for running multi-model local LLM inference and deterministic orchestration on a **2 GB VRAM** legacy laptop GPU.
+
+## Hardware Profile
+
+- **Machine:** 2014 ASUS Laptop (Edge Node)
+- **CPU:** Intel Core i5-4200H (Haswell, 2C/4T)
+- **GPU:** NVIDIA GeForce GTX 850M (2048 MiB VRAM, Maxwell)
+- **System RAM:** 12 GiB DDR3
+- **OS & Backend:** Linux, `llama.cpp` compiled with Vulkan (`Release`, `GGML_NATIVE=ON`, `GGML_CPU_REPACK=ON`)
+- **Hard VRAM Ceiling:** `<= 1900 MiB` (reserving ~148 MiB for display/driver stability)
+
+---
+
+## Architecture: Why `llama-swap` Over Native Multi-Model Routing
+
+On 2 GB VRAM hardware, keeping multiple models resident or relying on in-process dynamic unloading risks Vulkan memory fragmentation and sudden out-of-memory (OOM) crashes. This architecture places [`llama-swap`](https://github.com/mostlygeek/llama-swap) in front of `llama-server` with an `exclusive: true` swap group:
+
+1. **OS-Level Process Teardown:** Switching models or hitting the idle `ttl` (`120 s`) terminates the `llama-server` child process cleanly at the OS level, guaranteeing **0 MiB idle VRAM**.
+2. **Per-Model Flag Isolation:** Each model profile carries its own `-ngl`, context length (`-c`), thread count (`-t`), and KV cache quantization (`--cache-type-k` / `--cache-type-v`).
+3. **Zero Idle Thermal Load:** With process teardown active, the GPU drops to **33–34 °C** and **0 / 2048 MiB** VRAM when idle.
+
+```text
+Client / Orchestrator
+        |
+        v  (OpenAI-compatible HTTP on 127.0.0.1:8080)
+  [ llama-swap ]  <-- exclusive: true, ttl: 120s (0 MiB idle guarantee)
+        |
+        +---> coder-1.5b   (Q4_K_M, -ngl 99, f16 KV,  1243 MiB)
+        +---> qwen3-1.7b   (Q4_K_M, -ngl 99, q8_0 KV, 1163 MiB)
+        +---> lfm3-1.7b    (Q4_K_M, -ngl 99, f16 KV, ~1180 MiB)
+        +---> patch-4b     (IQ3_M,  -ngl 22, q8_0 KV, 1751-1844 MiB)
+        +---> vision-256m  (Q8_0,   -ngl 99, f16 KV,  < 1900 MiB)
+```
+
+---
+
+## Benchmarks and Diagnostics
+
+### 1. Five-Model VRAM Budget Validation (`<= 1900 MiB`)
+
+| Profile | Model / Quant | `-ngl` | KV Cache | Context | Peak VRAM | Notes |
+|---|---|---:|---|---:|---:|---|
+| `coder-1.5b` | Qwen2.5-Coder 1.5B `Q4_K_M` | 99 | `f16` | 8192 | 1243 MiB | Fast draft & deterministic coding (`23.35 tok/s`) |
+| `qwen3-1.7b` | Qwen3 1.7B `Q4_K_M` | 99 | `q8_0` | 8192 | 1163 MiB | `f16` KV risks OOM on this profile; `q8_0` fits safely |
+| `lfm3-1.7b` | LFM3 1.7B `Q4_K_M` | 99 | `f16` | 8192 | ~1180 MiB | Hybrid/recurrent model baseline |
+| `patch-4b` | DR-Tulu2 4B `IQ3_M` | 22 | `q8_0` | 8192 | 1751–1844 MiB | Partial offload (`-ngl 26` OOMs); `4.01 tok/s`, `48 °C` |
+| `vision-256m` | SmolVLM2 256M `Q8_0` | 99 | `f16` | 8192 | < 1900 MiB | Compact multimodal + `mmproj` |
+
+### 2. KV Cache Quantization Diagnosis (`coder-1.5b`, `-c 8192`)
+
+Under Vulkan at `-c 8192`, `q4_0` KV cache caused severe repetition loops (`for for for...`) and premature 1-token stops on `coder-1.5b`. Controlled 3-arm A/B testing across 10 deterministic coding tasks (`temperature=0`, `seed=42`, `ngram-mod` off):
+
+| KV Cache | Flash Attn | Pass Rate | Repeats | Speed (tok/s) | Peak VRAM |
+|---|---|---:|---:|---:|---:|
+| `f16` | off / `auto` | **10 / 10** | 0 | **23.35** | 1243 MiB |
+| `q8_0` | off / `auto` | **10 / 10** | 0 | 22.82 / 22.79 | 1141 MiB |
+| `q4_0` | off / `auto` | 1 / 10 | 2 | 18.18 / 18.19 | 1085 MiB |
+
+**Result:** `f16` KV cache is mandatory for `coder-1.5b` when VRAM allows; `q8_0` is the safe fallback for tighter budgets. `q4_0` KV cache is disabled.
+
+### 3. `ngram-mod` & Shadow Build Promotion Discipline
+
+- **`ngram-mod` speculative decoding:** Measured `-0.6%` on `coder-1.5b` (`f16` KV, `23.22 tok/s` ON vs `23.37 tok/s` OFF, `10/10` exact match). Kept **disabled** because gains did not clear the `+3%` promotion gate.
+- **Shadow build discipline:** Upstream `llama.cpp` tags are built in an isolated shadow directory and benchmarked via paired `llama-bench` (`-r 3`). An upstream candidate (`+69` commits) measured `-0.08%` (`pp d=0`), `-0.13%` (`pp d=2048`), `-0.01%` (`tg d=0`), and `+0.06%` (`tg d=2048`), so the shadow build was discarded without touching the active binary.
+
+### 4. Thermal & Idle Telemetry
+
+- **Idle GPU:** `0 / 2048 MiB` VRAM, `0%` utilization, **33–34 °C**
+- **Active 4B partial offload (`-ngl 22`):** `~48 °C`
+
+See [`docs/benchmarks.md`](docs/benchmarks.md) for the full methodology, including low-resource CPU-only ONNX OCR evaluation.
+
+---
+
+## Repository Contents
+
+```text
+.
+├── .gitignore
+├── LICENSE
+├── README.md
+├── configs/
+│   └── llama-swap.example.yaml   # 5-profile 2 GB VRAM llama-swap template
+├── docs/
+│   └── benchmarks.md             # KV cache, VRAM budget, shadow build & CPU OCR methodology
+├── src/
+│   └── draft_and_patch.py        # Stdlib-only Draft-and-Patch & Multi-Candidate Arbiter skeleton
+└── systemd/
+    ├── edge-health.py            # Lightweight read-only HTTP /health probe
+    ├── edge-health.service       # User systemd unit for edge-health.py
+    ├── llama-swap.service        # User systemd unit for llama-swap
+    ├── shadow-eval.service       # Weekly evaluation unit (DRY-RUN by default)
+    └── shadow-eval.timer         # Weekly systemd timer
+```
+
+---
+
+## Setup and Adaptation (2 GB – 4 GB Legacy GPUs)
+
+1. **Build `llama.cpp` with Vulkan (or CUDA if supported):**
+   Enable native CPU flags (`-DGGML_NATIVE=ON -DGGML_CPU_REPACK=ON`) so partially offloaded layers (`-ngl < 99`) execute efficiently on CPU.
+2. **Configure `llama-swap`:**
+   Copy `configs/llama-swap.example.yaml` to `~/.config/llama-swap/config.yaml` and replace `/path/to/...` with your binary, model, and slot-cache paths.
+   - For **2 GB VRAM**, keep the `<= 1900 MiB` ceiling (`-ngl 22` for 4B IQ3_M, `q8_0` or `f16` KV).
+   - For **4 GB VRAM**, you can raise `-ngl` on 4B–7B models and keep `f16` KV cache across more profiles while preserving `exclusive: true` to avoid fragmentation.
+3. **Install User Systemd Units (Optional):**
+   Copy the unit files from `systemd/` to `~/.config/systemd/user/`, adjust paths, and run:
+   ```bash
+   systemctl --user daemon-reload
+   systemctl --user enable --now llama-swap.service edge-health.service
+   ```
+4. **Verify Orchestration Skeleton Offline:**
+   ```bash
+   python3 src/draft_and_patch.py --self-test
+   ```
+
+---
+
+## License
+
+MIT — see [`LICENSE`](LICENSE).
