@@ -161,4 +161,4 @@ Not measured. The same layout should apply, with room to raise `-ngl` or keep `f
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE).
+[MIT License](LICENSE) © 2026 vandrak. You may use, modify and distribute the code, including commercially, as long as the copyright and license notice are kept. The software is provided "as is", without warranty.
