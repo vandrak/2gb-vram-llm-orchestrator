@@ -1,0 +1,178 @@
+<img src="docs/img/logo.svg" width="96" alt="2GB VRAM LLM orchestrator logosu">
+
+# 2gb-vram-llm-orchestrator
+
+[![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-blue)](LICENSE) ![VRAM ≤ 1900 MiB](https://img.shields.io/badge/VRAM-%E2%89%A4%201900%20MiB-76B900) ![llama.cpp Vulkan](https://img.shields.io/badge/llama.cpp-Vulkan-AC162C) ![Python stdlib](https://img.shields.io/badge/python-stdlib-3776AB)
+
+[English](README.md)
+
+> **Kısaca:** 2014 yapımı 2 GB'lık bir GPU'da (GTX 850M, Linux + Vulkan) **1900 MiB VRAM tavanı** altında 5 model profili (4 metin modeli + 1 görsel-dil modeli) için yapılandırma şablonları ve ölçümler. `llama-swap` süreci kapattığı için boşta **0 MiB VRAM** (`33–34 °C`).
+
+`llama.cpp` (Vulkan) ve `llama-swap` ile eski, düşük VRAM'li donanımda birden çok yerel modeli çalıştırmak için örnek kurulum. 5 profilli takas yapılandırması, `q4_0` KV önbelleğindeki tekrar döngülerinin A/B ölçümü, yalnız standart kütüphaneyle yazılmış bir taslak-ve-yama betiği ve `systemd` birimleri içerir.
+
+![Model profili başına ölçülen VRAM (1900 MiB tavanı), KV önbelleği test sonuçları (f16 10/10, q8_0 10/10, q4_0 1/10) ve llama-swap yükleme-kapatma döngüsü](docs/img/overview.svg)
+
+## Yapay zekâ ajanınla kur
+
+Aşağıdaki metni ajanınıza (Claude Code, Codex, Gemini CLI…) olduğu gibi yapıştırın:
+
+```text
+https://github.com/vandrak/2gb-vram-llm-orchestrator deposundaki kurulumu bu makineye uyarla.
+1. Depoyu klonla ve README.tr.md ile docs/benchmarks.md'yi oku.
+2. GPU'mu ve VRAM'imi öğren (nvidia-smi, yoksa vulkaninfo --summary) ve bana bildir.
+3. configs/llama-swap.example.yaml'dan ~/.config/llama-swap/config.yaml için bir öneri hazırla:
+   /path/to/... yollarını makinemdeki llama.cpp ve model dosyalarıyla doldur, -ngl ve KV önbellek
+   türünü VRAM'ime göre seç (2 GB için ≤ 1900 MiB tavanı, q4_0 KV kullanma).
+   Dosyayı yazmadan önce bana göster.
+4. `python3 src/draft_and_patch.py --self-test` çalıştır; "SELF_TEST OK" yazmalı.
+5. systemd birimlerini kurmadan, servis başlatmadan ve model indirmeden önce benden onay al.
+```
+
+Ajanlar için özet: [llms.txt](llms.txt).
+
+## Donanım
+
+- **Makine:** 2014 yapımı ASUS dizüstü (uç düğüm)
+- **İşlemci:** Intel Core i5-4200H (Haswell, 2 çekirdek / 4 iş parçacığı)
+- **GPU:** NVIDIA GeForce GTX 850M (2048 MiB VRAM, Maxwell)
+- **Bellek:** 12 GiB DDR3
+- **İşletim sistemi ve arka uç:** Linux, Vulkan ile derlenmiş `llama.cpp` (`Release`, `GGML_NATIVE=ON`, `GGML_CPU_REPACK=ON`)
+- **VRAM tavanı:** `<= 1900 MiB` (ekran ve sürücü kararlılığı için ~148 MiB ayrılır)
+
+---
+
+## Düşük VRAM'de `llama-swap` neden süreç içi yönlendirmeden iyi?
+
+2 GB VRAM'de birden çok modeli bellekte tutmak ya da süreç içinde dinamik boşaltmaya güvenmek Vulkan bellek parçalanmasına ve ani bellek yetersizliği (OOM) çökmelerine yol açabilir. Bu kurulum [`llama-swap`](https://github.com/mostlygeek/llama-swap)'i `exclusive: true` takas grubuyla `llama-server`'ın önüne koyar:
+
+1. **Süreci işletim sistemi kapatır:** Model değiştiğinde ya da boşta kalma süresi (`ttl`, `120 sn`) dolduğunda `llama-server` alt süreci kapanır. Boşta VRAM **0 MiB** olur.
+2. **Her modelin kendi ayarları:** Her profil kendi `-ngl`, bağlam uzunluğu (`-c`), iş parçacığı sayısı (`-t`) ve KV önbellek türünü (`--cache-type-k` / `--cache-type-v`) taşır.
+3. **Boşta ısı yükü yok:** Süreç kapandığında GPU boşta **33–34 °C** ve **0 / 2048 MiB** VRAM'e iner.
+
+```text
+İstemci / orkestratör
+        |
+        v  (127.0.0.1:8080 üzerinde OpenAI uyumlu HTTP)
+  [ llama-swap ]  <-- exclusive: true, ttl: 120s (boşta 0 MiB)
+        |
+        +---> coder-1.5b   (Q4_K_M, -ngl 99, f16 KV,  1243 MiB)
+        +---> qwen3-1.7b   (Q4_K_M, -ngl 99, q8_0 KV, 1163 MiB)
+        +---> lfm3-1.7b    (Q4_K_M, -ngl 99, f16 KV, ~1180 MiB)
+        +---> patch-4b     (IQ3_M,  -ngl 22, q8_0 KV, 1751-1844 MiB)
+        +---> vision-256m  (Q8_0,   -ngl 99, f16 KV,  < 1900 MiB)
+```
+
+---
+
+## Ölçümler
+
+### 1. Beş modelin VRAM bütçesi (`<= 1900 MiB`)
+
+| Profil | Model / niceleme | `-ngl` | KV önbelleği | Bağlam | En yüksek VRAM | Not |
+|---|---|---:|---|---:|---:|---|
+| `coder-1.5b` | Qwen2.5-Coder 1.5B `Q4_K_M` | 99 | `f16` | 8192 | 1243 MiB | Hızlı taslak ve belirlenimci kodlama (`23,35 tok/sn`) |
+| `qwen3-1.7b` | Qwen3 1.7B `Q4_K_M` | 99 | `q8_0` | 8192 | 1163 MiB | Bu profilde `f16` KV OOM riski taşır; `q8_0` güvenle sığar |
+| `lfm3-1.7b` | LFM3 1.7B `Q4_K_M` | 99 | `f16` | 8192 | ~1180 MiB | Hibrit/yinelemeli model tabanı |
+| `patch-4b` | DR-Tulu2 4B `IQ3_M` | 22 | `q8_0` | 8192 | 1751–1844 MiB | Kısmi aktarım (`-ngl 26` OOM verir); `4,01 tok/sn`, `48 °C` |
+| `vision-256m` | SmolVLM2 256M `Q8_0` | 99 | `f16` | 8192 | < 1900 MiB | Küçük çok kipli model + `mmproj` |
+
+### 2. Vulkan'da `q4_0` KV önbelleğinin tekrar döngüleri (`coder-1.5b`, `-c 8192`)
+
+Vulkan'da `-c 8192` ile `q4_0` KV önbelleği `coder-1.5b`'de ağır tekrar döngülerine (`for for for...`) ve tek jetonluk erken durmalara yol açtı. 10 belirlenimci kodlama görevinde üç kollu A/B testi (`temperature=0`, `seed=42`, `ngram-mod` kapalı):
+
+| KV önbelleği | Flash Attn | Geçen | Tekrar | Hız (tok/sn) | En yüksek VRAM |
+|---|---|---:|---:|---:|---:|
+| `f16` | kapalı / `auto` | **10 / 10** | 0 | **23,35** | 1243 MiB |
+| `q8_0` | kapalı / `auto` | **10 / 10** | 0 | 22,82 / 22,79 | 1141 MiB |
+| `q4_0` | kapalı / `auto` | 1 / 10 | 2 | 18,18 / 18,19 | 1085 MiB |
+
+**Sonuç:** VRAM yetiyorsa `coder-1.5b` için `f16` KV önbelleği gerekli; bütçe darsa güvenli yedek `q8_0`. `q4_0` KV önbelleği kapalı.
+
+### 3. `ngram-mod` ve gölge derleme ile terfi kuralı
+
+- **`ngram-mod` spekülatif çözme:** `coder-1.5b`'de (`f16` KV) `%-0,6` ölçüldü (açık `23,22 tok/sn`, kapalı `23,37 tok/sn`, `10/10` birebir eşleşme). Kazanç `%+3` terfi eşiğini geçmediği için **kapalı** kaldı.
+- **Gölge derleme:** Upstream `llama.cpp` sürümleri ayrı bir gölge klasörde derlenir ve eşli `llama-bench` (`-r 3`) ile ölçülür. `+69` commit'lik bir aday `%-0,08` (`pp d=0`), `%-0,13` (`pp d=2048`), `%-0,01` (`tg d=0`) ve `%+0,06` (`tg d=2048`) verdi; gölge derleme etkin ikili dosyaya dokunulmadan atıldı.
+
+### 4. Isı ve boşta ölçümler
+
+- **Boşta GPU:** `0 / 2048 MiB` VRAM, `%0` kullanım, **33–34 °C**
+- **Etkin 4B kısmi aktarım (`-ngl 22`):** `~48 °C`
+
+Yöntemin tamamı, düşük kaynaklı yalnız-CPU ONNX OCR değerlendirmesi dahil, [`docs/benchmarks.md`](docs/benchmarks.md)'de (İngilizce).
+
+---
+
+## Depo içeriği
+
+```text
+.
+├── .gitignore
+├── LICENSE
+├── README.md / README.tr.md
+├── configs/
+│   └── llama-swap.example.yaml   # 5 profilli 2 GB VRAM llama-swap şablonu
+├── docs/
+│   └── benchmarks.md             # KV önbelleği, VRAM bütçesi, gölge derleme ve CPU OCR yöntemi
+├── src/
+│   └── draft_and_patch.py        # Yalnız stdlib: taslak-ve-yama ve çok adaylı hakem iskeleti
+└── systemd/
+    ├── edge-health.py            # Salt okunur hafif HTTP /health yoklaması
+    ├── edge-health.service       # edge-health.py için kullanıcı systemd birimi
+    ├── llama-swap.service        # llama-swap için kullanıcı systemd birimi
+    ├── shadow-eval.service       # Haftalık değerlendirme birimi (varsayılan DRY-RUN)
+    └── shadow-eval.timer         # Haftalık systemd zamanlayıcısı
+```
+
+---
+
+## 2 GB / 4 GB VRAM için ayar ve kurulum
+
+1. **`llama.cpp`'yi Vulkan ile derleyin (destekleniyorsa CUDA ile):**
+   Kısmi aktarılan katmanların (`-ngl < 99`) CPU'da verimli çalışması için yerel CPU bayraklarını açın (`-DGGML_NATIVE=ON -DGGML_CPU_REPACK=ON`).
+2. **`llama-swap`'i yapılandırın:**
+   `configs/llama-swap.example.yaml`'ı `~/.config/llama-swap/config.yaml`'a kopyalayın ve `/path/to/...` yollarını kendi ikili dosya, model ve önbellek yollarınızla değiştirin.
+   - **2 GB VRAM** için `<= 1900 MiB` tavanını koruyun (4B IQ3_M için `-ngl 22`, `q8_0` ya da `f16` KV).
+   - **4 GB VRAM** için 4B–7B modellerde `-ngl`'yi yükseltebilir, daha çok profilde `f16` KV kullanabilirsiniz; parçalanmayı önlemek için `exclusive: true` kalsın.
+3. **Kullanıcı systemd birimlerini kurun (isteğe bağlı):**
+   `systemd/` altındaki birimleri `~/.config/systemd/user/`'a kopyalayın, yolları düzeltin ve çalıştırın:
+   ```bash
+   systemctl --user daemon-reload
+   systemctl --user enable --now llama-swap.service edge-health.service
+   ```
+4. **Orkestrasyon iskeletini çevrimdışı doğrulayın:**
+   ```bash
+   python3 src/draft_and_patch.py --self-test
+   ```
+   Beklenen çıktı:
+   ```text
+   SELF_TEST OK draft_and_patch=patch(patch-4b) arbiter_candidate=1
+   ```
+5. **Sağlık yoklamasını kontrol edin (`GET http://127.0.0.1:8081/health`):** yanıt `llama_swap` birim durumunu, port bilgisini, boş diski ve GPU sıcaklık/VRAM değerlerini JSON olarak verir. Örnek yanıt [README.md](README.md)'de.
+
+---
+
+## Sık Sorulan Sorular
+
+**Birkaç yerel model 2 GB VRAM'li bir GPU'yu paylaşabilir mi?**
+Evet, sırayla: `exclusive: true` gruplu `llama-swap` ve 120 sn boşta kalma süresi (`ttl`). Süreç kapandığında boşta VRAM `0 / 2048 MiB`'e döner.
+
+**`coder-1.5b`'de `q4_0` KV önbelleği Vulkan'da neden başarısız oldu?**
+10 görevlik belirlenimci kodlama testinde (`-c 8192`, `temperature=0`, `seed=42`) `q4_0` tekrar döngüleri ve erken durmalarla 1/10 geçti. `f16` (1243 MiB) ve `q8_0` (1141 MiB) ikisi de 10/10 geçti.
+
+**4 GB VRAM'li GPU'larda çalışır mı?**
+Ölçülmedi. Aynı düzen geçerli olmalı; `-ngl`'yi yükseltmeye ya da daha çok profilde `f16` KV kullanmaya yer kalır. 4 GB'ta denediyseniz [donanım sonucu](https://github.com/vandrak/2gb-vram-llm-orchestrator/issues/new?template=donanim-sonucu.yml) paylaşın.
+
+## Katkı
+
+Kendi düşük VRAM'li GPU'nuzda ölçtüyseniz [donanım sonucu formunu](https://github.com/vandrak/2gb-vram-llm-orchestrator/issues/new?template=donanim-sonucu.yml) doldurun; farklı kartlardan gelen ölçümler tabloya eklenir. Ayrıntı: [CONTRIBUTING.md](CONTRIBUTING.md), ajanlar için [AGENTS.md](AGENTS.md).
+
+## İlgili projeler
+
+Buradaki yerel ajanların yanında GPU ve model çağrısı olmadan çalışırlar:
+
+- [turkcelint](https://github.com/vandrak/turkcelint): Türkçe bir yeniden yazımın sayılarını, tarihlerini, olumsuzluklarını ve koşullarını koruyup korumadığını denetler. Yeniden yazımı küçük bir yerel model yaptığında işe yarar.
+- [turkce-tetik](https://github.com/vandrak/turkce-tetik): Türkçe istemleri, model çağrılmadan önce yerel kurallarla uygun ajan skill'ine yönlendirir.
+
+## Lisans
+
+[MIT Lisansı](LICENSE) © 2026 vandrak. Kodu ticari projeler dahil özgürce kullanabilir, değiştirebilir ve dağıtabilirsiniz; telif ve lisans bildirimini korumanız yeterli. Yazılım "olduğu gibi", garantisiz sunulur.

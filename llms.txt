@@ -1,0 +1,25 @@
+# 2gb-vram-llm-orchestrator
+
+> Reference setup and measured benchmarks for running 5 local model profiles (4 LLMs + 1 VLM) on a 2 GB VRAM GPU (GTX 850M, Linux, llama.cpp with Vulkan) under a 1900 MiB ceiling. llama-swap with `exclusive: true` and a 120 s idle ttl tears the llama-server process down, so idle VRAM is 0 MiB. MIT licensed.
+
+## Key facts
+
+- Profiles: coder-1.5b (Q4_K_M, f16 KV, 1243 MiB), qwen3-1.7b (Q4_K_M, q8_0 KV, 1163 MiB), lfm3-1.7b (Q4_K_M, f16 KV, ~1180 MiB), patch-4b (IQ3_M, -ngl 22, q8_0 KV, 1751-1844 MiB), vision-256m (Q8_0, f16 KV).
+- q4_0 KV cache on Vulkan at -c 8192 passed 1/10 deterministic coding tasks (repetition loops); f16 and q8_0 passed 10/10. Do not use q4_0 KV.
+- 4 GB VRAM is not measured.
+
+## Setup
+
+1. Build llama.cpp with Vulkan (`-DGGML_NATIVE=ON -DGGML_CPU_REPACK=ON`).
+2. Copy `configs/llama-swap.example.yaml` to `~/.config/llama-swap/config.yaml` and replace `/path/to/...`.
+3. Optional: user systemd units in `systemd/` (`systemctl --user enable --now llama-swap.service edge-health.service`).
+4. Check: `python3 src/draft_and_patch.py --self-test` prints `SELF_TEST OK draft_and_patch=patch(patch-4b) arbiter_candidate=1`.
+5. Health probe: `GET http://127.0.0.1:8081/health` (JSON: llama-swap unit state, port, disk, GPU temperature and VRAM).
+
+## Files
+
+- [README.md](README.md) (English), [README.tr.md](README.tr.md) (Türkçe)
+- [configs/llama-swap.example.yaml](configs/llama-swap.example.yaml): 5-profile template
+- [docs/benchmarks.md](docs/benchmarks.md): methodology
+- [src/draft_and_patch.py](src/draft_and_patch.py): stdlib-only draft-and-patch and arbiter skeleton
+- [systemd/](systemd/): llama-swap, edge-health and weekly shadow-eval units

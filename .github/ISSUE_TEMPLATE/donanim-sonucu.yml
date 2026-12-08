@@ -1,0 +1,41 @@
+name: Hardware report / Donanım sonucu
+description: You ran a profile on your own GPU and measured it.
+title: "[hardware] "
+labels: ["hardware-report"]
+body:
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and VRAM / GPU ve VRAM
+      placeholder: "GTX 1050 2 GB"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: CPU, RAM, OS, driver / İşlemci, bellek, işletim sistemi, sürücü
+    validations:
+      required: true
+  - type: input
+    id: backend
+    attributes:
+      label: Backend and llama.cpp version / Arka uç ve llama.cpp sürümü
+      placeholder: "Vulkan, b5120"
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Results / Sonuçlar
+      description: Profile, model and quant, -ngl, KV cache type, context, peak VRAM, tok/s, stable or not.
+      value: |
+        | Profile | Model / quant | -ngl | KV | Context | Peak VRAM | tok/s | Stable |
+        |---|---|---|---|---|---|---|---|
+        |  |  |  |  |  |  |  |  |
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes / Notlar
+      description: OOM points, temperatures, config changes.

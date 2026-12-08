@@ -1,0 +1,22 @@
+name: Bug / Hata
+description: A config, script or systemd unit does not work as documented.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / Ne oldu?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps and logs / Adımlar ve günlük
+      render: text
+  - type: input
+    id: env
+    attributes:
+      label: GPU, OS, llama.cpp and llama-swap versions
+    validations:
+      required: true

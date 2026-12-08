@@ -2,11 +2,33 @@
 
 # 2gb-vram-llm-orchestrator
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) ![VRAM ≤ 1900 MiB](https://img.shields.io/badge/VRAM-%E2%89%A4%201900%20MiB-76B900) ![llama.cpp Vulkan](https://img.shields.io/badge/llama.cpp-Vulkan-AC162C) ![Python stdlib](https://img.shields.io/badge/python-stdlib-3776AB)
+
+[Türkçe](README.tr.md)
+
 > **TL;DR:** Configuration templates and measured benchmarks for 5 model profiles (4 text LLMs + 1 VLM) under a **1900 MiB VRAM ceiling** on a 2014 2 GB GPU (GTX 850M, Linux + Vulkan), with **0 MiB idle VRAM** (`33–34 °C`) via `llama-swap` process teardown.
 
 Reference setup for multi-model local inference on legacy low-VRAM hardware with `llama.cpp` (Vulkan) and `llama-swap`. Includes a 5-profile swap configuration, A/B measurements of `q4_0` KV cache repetition loops, a stdlib-only draft-and-patch script and `systemd` units.
 
 ![Measured VRAM per model profile under a 1900 MiB ceiling, KV cache test results (f16 10/10, q8_0 10/10, q4_0 1/10) and the llama-swap load and teardown cycle](docs/img/overview.svg)
+
+## Set it up with your AI agent
+
+Paste this into your agent (Claude Code, Codex, Gemini CLI…) as is:
+
+```text
+Adapt the setup from https://github.com/vandrak/2gb-vram-llm-orchestrator to this machine.
+1. Clone the repository and read README.md and docs/benchmarks.md.
+2. Find my GPU and VRAM (nvidia-smi, or vulkaninfo --summary) and tell me.
+3. Draft ~/.config/llama-swap/config.yaml from configs/llama-swap.example.yaml:
+   fill the /path/to/... entries with my llama.cpp binary and model files, and pick -ngl and the
+   KV cache type for my VRAM (≤ 1900 MiB ceiling on 2 GB, never q4_0 KV).
+   Show me the file before writing it.
+4. Run `python3 src/draft_and_patch.py --self-test`; it should print "SELF_TEST OK".
+5. Ask me before installing systemd units, starting services or downloading models.
+```
+
+Summary for agents: [llms.txt](llms.txt).
 
 ## Hardware Profile
 
@@ -86,7 +108,7 @@ See [`docs/benchmarks.md`](docs/benchmarks.md) for the full methodology, includi
 .
 ├── .gitignore
 ├── LICENSE
-├── README.md
+├── README.md / README.tr.md
 ├── configs/
 │   └── llama-swap.example.yaml   # 5-profile 2 GB VRAM llama-swap template
 ├── docs/
@@ -157,7 +179,11 @@ Yes, one at a time: `llama-swap` with an `exclusive: true` group and a 120 s idl
 In a 10-task deterministic coding test (`-c 8192`, `temperature=0`, `seed=42`), `q4_0` passed 1/10 with repetition loops and early stops. `f16` (1243 MiB) and `q8_0` (1141 MiB) both passed 10/10.
 
 **Does this work on 4 GB VRAM GPUs?**
-Not measured. The same layout should apply, with room to raise `-ngl` or keep `f16` KV cache on more profiles.
+Not measured. The same layout should apply, with room to raise `-ngl` or keep `f16` KV cache on more profiles. If you tried it on 4 GB, please share a [hardware report](https://github.com/vandrak/2gb-vram-llm-orchestrator/issues/new?template=donanim-sonucu.yml).
+
+## Contributing
+
+Measured this on your own low-VRAM GPU? Fill in the [hardware report form](https://github.com/vandrak/2gb-vram-llm-orchestrator/issues/new?template=donanim-sonucu.yml); results from other cards are added to the table. Details: [CONTRIBUTING.md](CONTRIBUTING.md), and [AGENTS.md](AGENTS.md) for agents.
 
 ## Related projects
 
