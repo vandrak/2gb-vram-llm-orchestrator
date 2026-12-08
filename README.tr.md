@@ -173,6 +173,10 @@ Buradaki yerel ajanların yanında GPU ve model çağrısı olmadan çalışırl
 - [turkcelint](https://github.com/vandrak/turkcelint): Türkçe bir yeniden yazımın sayılarını, tarihlerini, olumsuzluklarını ve koşullarını koruyup korumadığını denetler. Yeniden yazımı küçük bir yerel model yaptığında işe yarar.
 - [turkce-tetik](https://github.com/vandrak/turkce-tetik): Türkçe istemleri, model çağrılmadan önce yerel kurallarla uygun ajan skill'ine yönlendirir.
 
+## Geliştiren
+
+[Süleyman Arif Gürü](https://www.sektorpostasi.com/yazarlar/suleyman-arif-guru/), dijital pazarlama ve SEO uzmanı. Türkçe SEO, yapay zekâ araması ve ölçümleme üzerine yazılarını [Sektör Postası](https://www.sektorpostasi.com/)'nda yayımlıyor; diğer araçları için [github.com/vandrak](https://github.com/vandrak).
+
 ## Lisans
 
 [MIT Lisansı](LICENSE) © 2026 vandrak. Kodu ticari projeler dahil özgürce kullanabilir, değiştirebilir ve dağıtabilirsiniz; telif ve lisans bildirimini korumanız yeterli. Yazılım "olduğu gibi", garantisiz sunulur.

@@ -192,6 +192,10 @@ These run next to the local agents set up here, with no GPU and no model calls:
 - [turkcelint](https://github.com/vandrak/turkcelint): checks that a Turkish rewrite kept its numbers, dates, negations and conditions. Useful when the rewrite comes from a small local model.
 - [turkce-tetik](https://github.com/vandrak/turkce-tetik): routes Turkish prompts to the matching agent skill with local rules, before any model call.
 
+## Author
+
+Built by [Süleyman Arif Gürü](https://www.sektorpostasi.com/yazarlar/suleyman-arif-guru/), a digital marketing and SEO specialist. He writes about Turkish SEO, AI search and measurement on [Sektör Postası](https://www.sektorpostasi.com/); more tools at [github.com/vandrak](https://github.com/vandrak).
+
 ## License
 
 [MIT License](LICENSE) © 2026 vandrak. You may use, modify and distribute the code, including commercially, as long as the copyright and license notice are kept. The software is provided "as is", without warranty.
