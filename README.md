@@ -159,6 +159,13 @@ In a 10-task deterministic coding test (`-c 8192`, `temperature=0`, `seed=42`), 
 **Does this work on 4 GB VRAM GPUs?**
 Not measured. The same layout should apply, with room to raise `-ngl` or keep `f16` KV cache on more profiles.
 
+## Related projects
+
+These run next to the local agents set up here, with no GPU and no model calls:
+
+- [turkcelint](https://github.com/vandrak/turkcelint): checks that a Turkish rewrite kept its numbers, dates, negations and conditions. Useful when the rewrite comes from a small local model.
+- [turkce-tetik](https://github.com/vandrak/turkce-tetik): routes Turkish prompts to the matching agent skill with local rules, before any model call.
+
 ## License
 
 [MIT License](LICENSE) © 2026 vandrak. You may use, modify and distribute the code, including commercially, as long as the copyright and license notice are kept. The software is provided "as is", without warranty.
