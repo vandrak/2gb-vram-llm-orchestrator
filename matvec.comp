@@ -1,0 +1,62 @@
+#version 450
+
+// Q4_0 matvec. Each matrix row contains cols / 32 consecutive 18-byte blocks.
+// The backing storage is a uint array. The final buffer word must be padded.
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer Weights { uint words[]; } weights;
+layout(std430, set = 0, binding = 1) readonly buffer Input { float x[]; } input_vec;
+layout(std430, set = 0, binding = 2) writeonly buffer Output { float y[]; } output_vec;
+
+layout(push_constant) uniform Params {
+    uint cols;
+    uint rows;
+} params;
+
+shared float partial[64];
+
+uint loadByte(uint byte_offset) {
+    uint word = weights.words[byte_offset >> 2u];
+    return (word >> ((byte_offset & 3u) * 8u)) & 0xffu;
+}
+
+float loadScale(uint byte_offset) {
+    uint word = weights.words[byte_offset >> 2u];
+    uint shift = (byte_offset & 2u) * 8u;
+    vec2 halves = unpackHalf2x16(word >> shift);
+    return halves.x;
+}
+
+void main() {
+    uint row = gl_WorkGroupID.x;
+    uint lane = gl_LocalInvocationID.x;
+    if (row >= params.rows || params.cols == 0u || (params.cols & 31u) != 0u) {
+        return;
+    }
+
+    uint blocks_per_row = params.cols >> 5u;
+    uint row_byte = row * blocks_per_row * 18u;
+    float sum = 0.0;
+    for (uint col = lane; col < params.cols; col += 64u) {
+        uint block = col >> 5u;
+        uint within = col & 31u;
+        uint block_byte = row_byte + block * 18u;
+        float d = loadScale(block_byte);
+        uint packed = loadByte(block_byte + 2u + (within & 15u));
+        uint q = (within < 16u) ? (packed & 15u) : (packed >> 4u);
+        float value = (float(q) - 8.0) * d;
+        sum += value * input_vec.x[col];
+    }
+
+    partial[lane] = sum;
+    barrier();
+    for (uint stride = 32u; stride > 0u; stride >>= 1u) {
+        if (lane < stride) {
+            partial[lane] += partial[lane + stride];
+        }
+        barrier();
+    }
+    if (lane == 0u) {
+        output_vec.y[row] = partial[0];
+    }
+}

@@ -1,0 +1,404 @@
+name: verify-q4-u32-vulkan
+
+# Linux CI gate for the Q4_0 uint-SSBO Vulkan matvec prototype.
+# No hardware GPU required: validation runs on Mesa lavapipe (CPU Vulkan).
+on:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install SPIR-V and Vulkan toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            glslang-tools spirv-tools mesa-vulkan-drivers libvulkan-dev
+          glslangValidator --version
+          spirv-val --version
+          dpkg-query -W -f='${Package} ${Version}\n' \
+            glslang-tools spirv-tools mesa-vulkan-drivers libvulkan-dev
+
+      - name: Compile GLSL to SPIR-V (Vulkan 1.1) and validate
+        run: |
+          glslangValidator -V --target-env vulkan1.1 matvec.comp -o matvec.spv
+          test -s matvec.spv
+          spirv-val --target-env vulkan1.1 matvec.spv
+          spirv-dis matvec.spv -o matvec.spvasm
+          test -s matvec.spvasm
+          echo "SPIRV_VAL=PASS size=$(stat -c %s matvec.spv) bytes"
+
+      - name: Forbidden SPIR-V capability gate (0 matches)
+        run: |
+          # Equivalent to `! spirv-dis matvec.spv | grep -E "..."`, written so
+          # bash -e (Actions default) still fails when a forbidden token appears.
+          # HD 4600 (hasvk) has no 16-bit storage / 8-bit integer support.
+          if grep -En 'Int16|Float16|StorageBuffer16BitAccess|StorageUniform16|Int8|StorageBuffer8BitAccess' matvec.spvasm; then
+            echo "ERROR: forbidden SPIR-V capability present" >&2
+            exit 1
+          fi
+          echo "FORBIDDEN_CAPABILITY_MATCHES=0"
+
+      - name: C++ layout check (ASan/UBSan)
+        run: |
+          c++ -std=c++17 -O1 -g -fsanitize=address,undefined \
+            -fno-omit-frame-pointer -Wall -Wextra -Werror \
+            tests/q4_layout.cpp -o "${RUNNER_TEMP}/q4_layout"
+          ASAN_OPTIONS=detect_leaks=1 \
+            UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+            "${RUNNER_TEMP}/q4_layout"
+          echo "Q4_LAYOUT_ASAN_UBSAN=PASS"
+
+      - name: Rust verifier (cargo test --release)
+        working-directory: rust-verify
+        run: |
+          cargo test --release
+
+      - name: lavapipe ICD check
+        run: |
+          ICD=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+          test -f "${ICD}"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); p=d.get("library_path",""); print("ICD:",d.get("ICD"),"library:",p); assert "libvulkan_lvp.so" in p' "${ICD}"
+          echo "VK_ICD_FILENAMES=${ICD}" >> "$GITHUB_ENV"
+          echo "LAVAPIPE_ICD=PASS ${ICD}"
+
+      - name: lavapipe compute test (matvec.spv vs CPU Q4_0 reference)
+        run: |
+          cat > "${RUNNER_TEMP}/q4_lavapipe_runner.cpp" <<'EOF'
+          #include <vulkan/vulkan.h>
+          #include <algorithm>
+          #include <cmath>
+          #include <cstdint>
+          #include <cstdio>
+          #include <cstdlib>
+          #include <cstring>
+          #include <random>
+          #include <string>
+          #include <vector>
+
+          static void die(const char* msg) {
+              std::fprintf(stderr, "FAIL: %s\n", msg);
+              std::exit(1);
+          }
+
+          static std::vector<uint32_t> read_spv(const char* path) {
+              FILE* f = std::fopen(path, "rb");
+              if (!f) die("cannot open matvec.spv");
+              std::fseek(f, 0, SEEK_END);
+              long n = std::ftell(f);
+              std::fseek(f, 0, SEEK_SET);
+              if (n <= 0 || (n % 4) != 0) die("invalid SPIR-V size");
+              std::vector<uint32_t> code(static_cast<size_t>(n) / 4);
+              if (std::fread(code.data(), 1, static_cast<size_t>(n), f) != static_cast<size_t>(n))
+                  die("short SPIR-V read");
+              std::fclose(f);
+              return code;
+          }
+
+          static float half_to_float(uint16_t h) {
+              const uint32_t s = (h >> 15) & 1u;
+              const uint32_t e = (h >> 10) & 0x1fu;
+              const uint32_t m = h & 0x3ffu;
+              if (e == 0u) return (s ? -1.0f : 1.0f) * std::ldexp(static_cast<float>(m), -24);
+              if (e == 31u) return m ? NAN : (s ? -INFINITY : INFINITY);
+              return (s ? -1.0f : 1.0f) * std::ldexp(static_cast<float>(m + 1024u),
+                                                     static_cast<int>(e) - 25);
+          }
+
+          struct Buffer {
+              VkBuffer buf = VK_NULL_HANDLE;
+              VkDeviceMemory mem = VK_NULL_HANDLE;
+          };
+
+          static Buffer make_buffer(VkDevice dev, VkPhysicalDevice phys, uint32_t family,
+                                    size_t bytes, const void* data) {
+              Buffer out;
+              VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+              bci.size = bytes;
+              bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+              bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+              bci.queueFamilyIndexCount = 1;
+              bci.pQueueFamilyIndices = &family;
+              if (vkCreateBuffer(dev, &bci, nullptr, &out.buf) != VK_SUCCESS) die("vkCreateBuffer");
+
+              VkMemoryRequirements req{};
+              vkGetBufferMemoryRequirements(dev, out.buf, &req);
+              VkPhysicalDeviceMemoryProperties mprops{};
+              vkGetPhysicalDeviceMemoryProperties(phys, &mprops);
+              const VkMemoryPropertyFlags want =
+                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+              uint32_t type = VK_MAX_MEMORY_TYPES;
+              for (uint32_t i = 0; i < mprops.memoryTypeCount; ++i) {
+                  if ((req.memoryTypeBits & (1u << i)) != 0u &&
+                      (mprops.memoryTypes[i].propertyFlags & want) == want) {
+                      type = i;
+                      break;
+                  }
+              }
+              if (type == VK_MAX_MEMORY_TYPES) die("no host-visible coherent memory type");
+              VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+              mai.allocationSize = req.size;
+              mai.memoryTypeIndex = type;
+              if (vkAllocateMemory(dev, &mai, nullptr, &out.mem) != VK_SUCCESS) die("vkAllocateMemory");
+              if (vkBindBufferMemory(dev, out.buf, out.mem, 0) != VK_SUCCESS) die("vkBindBufferMemory");
+              if (data != nullptr && bytes > 0) {
+                  void* ptr = nullptr;
+                  if (vkMapMemory(dev, out.mem, 0, bytes, 0, &ptr) != VK_SUCCESS) die("vkMapMemory");
+                  std::memcpy(ptr, data, bytes);
+                  vkUnmapMemory(dev, out.mem);
+              }
+              return out;
+          }
+
+          int main(int argc, char** argv) {
+              const char* spv_path = (argc > 1) ? argv[1] : "matvec.spv";
+              const uint32_t rows = 7, cols = 128;
+              const size_t blocks_per_row = cols / 32u;
+              const size_t weight_bytes = rows * blocks_per_row * 18u;
+              const size_t weight_words = (weight_bytes + 3u) / 4u;
+
+              VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+              app.pApplicationName = "q4-u32-vulkan-lavapipe";
+              app.apiVersion = VK_API_VERSION_1_1;
+              VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+              ici.pApplicationInfo = &app;
+              VkInstance inst = VK_NULL_HANDLE;
+              if (vkCreateInstance(&ici, nullptr, &inst) != VK_SUCCESS) die("vkCreateInstance");
+
+              uint32_t ndev = 0;
+              if (vkEnumeratePhysicalDevices(inst, &ndev, nullptr) != VK_SUCCESS || ndev == 0)
+                  die("no Vulkan devices");
+              std::vector<VkPhysicalDevice> pdevs(ndev);
+              if (vkEnumeratePhysicalDevices(inst, &ndev, pdevs.data()) != VK_SUCCESS)
+                  die("vkEnumeratePhysicalDevices");
+              VkPhysicalDevice phys = VK_NULL_HANDLE;
+              std::string dev_name;
+              for (VkPhysicalDevice pd : pdevs) {
+                  VkPhysicalDeviceProperties p{};
+                  vkGetPhysicalDeviceProperties(pd, &p);
+                  std::string name = p.deviceName;
+                  if (name.find("lavapipe") != std::string::npos ||
+                      name.find("llvmpipe") != std::string::npos) {
+                      phys = pd;
+                      dev_name = name;
+                      break;
+                  }
+              }
+              if (phys == VK_NULL_HANDLE) die("lavapipe device not found (check VK_ICD_FILENAMES)");
+
+              uint32_t qfam = VK_QUEUE_FAMILY_IGNORED, qcount = 0;
+              vkGetPhysicalDeviceQueueFamilyProperties(phys, &qcount, nullptr);
+              std::vector<VkQueueFamilyProperties> qprops(qcount);
+              vkGetPhysicalDeviceQueueFamilyProperties(phys, &qcount, qprops.data());
+              for (uint32_t i = 0; i < qcount; ++i) {
+                  if ((qprops[i].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0u) { qfam = i; break; }
+              }
+              if (qfam == VK_QUEUE_FAMILY_IGNORED) die("no compute queue family");
+
+              float prio = 1.0f;
+              VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+              qci.queueFamilyIndex = qfam;
+              qci.queueCount = 1;
+              qci.pQueuePriorities = &prio;
+              VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+              dci.queueCreateInfoCount = 1;
+              dci.pQueueCreateInfos = &qci;
+              VkDevice dev = VK_NULL_HANDLE;
+              if (vkCreateDevice(phys, &dci, nullptr, &dev) != VK_SUCCESS) die("vkCreateDevice");
+              VkQueue queue = VK_NULL_HANDLE;
+              vkGetDeviceQueue(dev, qfam, 0, &queue);
+
+              std::vector<uint32_t> spv = read_spv(spv_path);
+              VkShaderModuleCreateInfo sci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+              sci.codeSize = spv.size() * sizeof(uint32_t);
+              sci.pCode = spv.data();
+              VkShaderModule module = VK_NULL_HANDLE;
+              if (vkCreateShaderModule(dev, &sci, nullptr, &module) != VK_SUCCESS)
+                  die("vkCreateShaderModule");
+
+              std::mt19937 rng(20261225u);
+              std::uniform_int_distribution<int> byte_dist(0, 255);
+              const uint16_t scales[4] = {0x3c00, 0xbc00, 0x3800, 0xb800};
+              std::vector<uint8_t> raw(weight_bytes, 0);
+              for (size_t r = 0; r < rows; ++r) {
+                  for (size_t b = 0; b < blocks_per_row; ++b) {
+                      size_t off = (r * blocks_per_row + b) * 18u;
+                      uint16_t d = scales[byte_dist(rng) % 4];
+                      raw[off] = static_cast<uint8_t>(d & 0xffu);
+                      raw[off + 1] = static_cast<uint8_t>(d >> 8);
+                      for (size_t k = 2; k < 18; ++k)
+                          raw[off + k] = static_cast<uint8_t>(byte_dist(rng));
+                  }
+              }
+              std::vector<uint32_t> words(weight_words, 0);
+              std::memcpy(words.data(), raw.data(), weight_bytes);
+              std::uniform_real_distribution<float> x_dist(-1.0f, 1.0f);
+              std::vector<float> x(cols);
+              for (float& v : x) v = x_dist(rng);
+              std::vector<float> ref(rows, 0.0f), out(rows, 0.0f);
+              for (uint32_t r = 0; r < rows; ++r) {
+                  float sum = 0.0f;
+                  for (uint32_t c = 0; c < cols; ++c) {
+                      size_t off = static_cast<size_t>(r) * blocks_per_row * 18u + (c >> 5u) * 18u;
+                      uint16_t d_bits = static_cast<uint16_t>(
+                          raw[off] | (static_cast<uint16_t>(raw[off + 1]) << 8));
+                      float d = half_to_float(d_bits);
+                      uint8_t packed = raw[off + 2u + (c & 15u)];
+                      uint32_t q = (c & 31u) < 16u ? (packed & 15u) : (packed >> 4u);
+                      sum += (static_cast<float>(q) - 8.0f) * d * x[c];
+                  }
+                  ref[r] = sum;
+              }
+
+              Buffer bw = make_buffer(dev, phys, qfam, words.size() * sizeof(uint32_t), words.data());
+              Buffer bx = make_buffer(dev, phys, qfam, x.size() * sizeof(float), x.data());
+              Buffer by = make_buffer(dev, phys, qfam, out.size() * sizeof(float), out.data());
+
+              VkDescriptorSetLayoutBinding bindings[3]{};
+              for (uint32_t i = 0; i < 3; ++i) {
+                  bindings[i].binding = i;
+                  bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+                  bindings[i].descriptorCount = 1;
+                  bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+              }
+              VkDescriptorSetLayoutCreateInfo dslci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+              dslci.bindingCount = 3;
+              dslci.pBindings = bindings;
+              VkDescriptorSetLayout dsl = VK_NULL_HANDLE;
+              if (vkCreateDescriptorSetLayout(dev, &dslci, nullptr, &dsl) != VK_SUCCESS)
+                  die("vkCreateDescriptorSetLayout");
+
+              VkDescriptorPoolSize pool_size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3};
+              VkDescriptorPoolCreateInfo dpci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+              dpci.maxSets = 1;
+              dpci.poolSizeCount = 1;
+              dpci.pPoolSizes = &pool_size;
+              VkDescriptorPool pool = VK_NULL_HANDLE;
+              if (vkCreateDescriptorPool(dev, &dpci, nullptr, &pool) != VK_SUCCESS)
+                  die("vkCreateDescriptorPool");
+              VkDescriptorSetAllocateInfo dsai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+              dsai.descriptorPool = pool;
+              dsai.descriptorSetCount = 1;
+              dsai.pSetLayouts = &dsl;
+              VkDescriptorSet ds = VK_NULL_HANDLE;
+              if (vkAllocateDescriptorSets(dev, &dsai, &ds) != VK_SUCCESS)
+                  die("vkAllocateDescriptorSets");
+
+              VkDescriptorBufferInfo dbi[3] = {
+                  {bw.buf, 0, VK_WHOLE_SIZE}, {bx.buf, 0, VK_WHOLE_SIZE}, {by.buf, 0, VK_WHOLE_SIZE}
+              };
+              VkWriteDescriptorSet writes[3]{};
+              for (uint32_t i = 0; i < 3; ++i) {
+                  writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+                  writes[i].dstSet = ds;
+                  writes[i].dstBinding = i;
+                  writes[i].descriptorCount = 1;
+                  writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+                  writes[i].pBufferInfo = &dbi[i];
+              }
+              vkUpdateDescriptorSets(dev, 3, writes, 0, nullptr);
+
+              VkPushConstantRange pcr{VK_SHADER_STAGE_COMPUTE_BIT, 0, 8};
+              VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+              plci.setLayoutCount = 1;
+              plci.pSetLayouts = &dsl;
+              plci.pushConstantRangeCount = 1;
+              plci.pPushConstantRanges = &pcr;
+              VkPipelineLayout layout = VK_NULL_HANDLE;
+              if (vkCreatePipelineLayout(dev, &plci, nullptr, &layout) != VK_SUCCESS)
+                  die("vkCreatePipelineLayout");
+
+              VkPipelineShaderStageCreateInfo stage{
+                  VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+              stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+              stage.module = module;
+              stage.pName = "main";
+              VkComputePipelineCreateInfo cpci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+              cpci.stage = stage;
+              cpci.layout = layout;
+              VkPipeline pipeline = VK_NULL_HANDLE;
+              if (vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cpci, nullptr, &pipeline)
+                  != VK_SUCCESS) die("vkCreateComputePipelines");
+
+              VkCommandPoolCreateInfo cpi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+              cpi.queueFamilyIndex = qfam;
+              VkCommandPool cmd_pool = VK_NULL_HANDLE;
+              if (vkCreateCommandPool(dev, &cpi, nullptr, &cmd_pool) != VK_SUCCESS)
+                  die("vkCreateCommandPool");
+              VkCommandBufferAllocateInfo cbai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+              cbai.commandPool = cmd_pool;
+              cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+              cbai.commandBufferCount = 1;
+              VkCommandBuffer cmd = VK_NULL_HANDLE;
+              if (vkAllocateCommandBuffers(dev, &cbai, &cmd) != VK_SUCCESS)
+                  die("vkAllocateCommandBuffers");
+              VkCommandBufferBeginInfo cbi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+              cbi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+              if (vkBeginCommandBuffer(cmd, &cbi) != VK_SUCCESS) die("vkBeginCommandBuffer");
+              vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+              vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout,
+                                      0, 1, &ds, 0, nullptr);
+              uint32_t pc[2] = {cols, rows};
+              vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, 8, pc);
+              vkCmdDispatch(cmd, rows, 1, 1);
+              if (vkEndCommandBuffer(cmd) != VK_SUCCESS) die("vkEndCommandBuffer");
+              VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+              si.commandBufferCount = 1;
+              si.pCommandBuffers = &cmd;
+              if (vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE) != VK_SUCCESS) die("vkQueueSubmit");
+              if (vkQueueWaitIdle(queue) != VK_SUCCESS) die("vkQueueWaitIdle");
+
+              void* mapped = nullptr;
+              if (vkMapMemory(dev, by.mem, 0, out.size() * sizeof(float), 0, &mapped)
+                  != VK_SUCCESS) die("map output");
+              std::memcpy(out.data(), mapped, out.size() * sizeof(float));
+              vkUnmapMemory(dev, by.mem);
+
+              double diff2 = 0.0, ref2 = 0.0;
+              for (uint32_t r = 0; r < rows; ++r) {
+                  double d = static_cast<double>(out[r]) - static_cast<double>(ref[r]);
+                  diff2 += d * d;
+                  ref2 += static_cast<double>(ref[r]) * static_cast<double>(ref[r]);
+              }
+              double l2 = std::sqrt(diff2) / std::max(std::sqrt(ref2), 1e-12);
+              std::printf("lavapipe device: %s | rows=%u cols=%u | L2=%.9e (limit 1e-5)\n",
+                          dev_name.c_str(), rows, cols, l2);
+              if (!(l2 <= 1e-5)) die("lavapipe L2 exceeds 1e-5");
+              std::printf("LAVAPIPE_COMPUTE=PASS\n");
+
+              vkDestroyBuffer(dev, bw.buf, nullptr);
+              vkFreeMemory(dev, bw.mem, nullptr);
+              vkDestroyBuffer(dev, bx.buf, nullptr);
+              vkFreeMemory(dev, bx.mem, nullptr);
+              vkDestroyBuffer(dev, by.buf, nullptr);
+              vkFreeMemory(dev, by.mem, nullptr);
+              vkDestroyCommandPool(dev, cmd_pool, nullptr);
+              vkDestroyPipeline(dev, pipeline, nullptr);
+              vkDestroyPipelineLayout(dev, layout, nullptr);
+              vkDestroyDescriptorPool(dev, pool, nullptr);
+              vkDestroyDescriptorSetLayout(dev, dsl, nullptr);
+              vkDestroyShaderModule(dev, module, nullptr);
+              vkDestroyDevice(dev, nullptr);
+              vkDestroyInstance(inst, nullptr);
+              return 0;
+          }
+          EOF
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror \
+            "${RUNNER_TEMP}/q4_lavapipe_runner.cpp" -lvulkan \
+            -o "${RUNNER_TEMP}/q4_lavapipe_runner"
+          VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json \
+            "${RUNNER_TEMP}/q4_lavapipe_runner" matvec.spv
+
+      - name: Upload SPIR-V evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: q4-u32-vulkan-spirv
+          path: |
+            matvec.spv
+            matvec.spvasm
