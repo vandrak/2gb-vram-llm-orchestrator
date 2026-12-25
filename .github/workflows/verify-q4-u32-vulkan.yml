@@ -391,7 +391,7 @@ jobs:
               return 0;
           }
           EOF
-          c++ -std=c++17 -O2 -Wall -Wextra -Werror \
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -Wno-missing-field-initializers \
             "${RUNNER_TEMP}/q4_lavapipe_runner.cpp" -lvulkan \
             -o "${RUNNER_TEMP}/q4_lavapipe_runner"
           VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json \
