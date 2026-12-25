@@ -3,6 +3,8 @@ name: verify-q4-u32-vulkan
 # Linux CI gate for the Q4_0 uint-SSBO Vulkan matvec prototype.
 # No hardware GPU required: validation runs on Mesa lavapipe (CPU Vulkan).
 on:
+  push:
+    branches: [ci/verify-q4-u32-vulkan]
   workflow_dispatch:
 
 jobs:
