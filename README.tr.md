@@ -8,7 +8,7 @@
 
 > **Kısaca:** 2014 yapımı 2 GB'lık bir GPU'da (GTX 850M, Linux + Vulkan) **1900 MiB VRAM tavanı** altında 5 model profili (4 metin modeli + 1 görsel-dil modeli) için yapılandırma şablonları ve ölçümler. `llama-swap` süreci kapattığı için boşta **0 MiB VRAM** (`33–34 °C`).
 
-`llama.cpp` (Vulkan) ve `llama-swap` ile eski, düşük VRAM'li donanımda birden çok yerel modeli çalıştırmak için örnek kurulum. 5 profilli takas yapılandırması, `q4_0` KV önbelleğindeki tekrar döngülerinin A/B ölçümü, yalnız standart kütüphaneyle yazılmış bir taslak-ve-yama betiği ve `systemd` birimleri içerir.
+`llama.cpp` (Vulkan) ve `llama-swap` ile eski, düşük VRAM'li donanımda birden çok yerel modeli çalıştırmak için örnek kurulum. 5 profilli takas yapılandırması, yalnız standart kütüphaneyi kullanan Python ve Rust araçları, `q4_0` KV önbelleği A/B ölçümü ve `systemd` birimleri içerir. Varsayılan KV türü `q8_0`'dır; `q4_0` yalnız açık seçimle, uyarısı dikkate alınarak kullanılmalıdır.
 
 ![Model profili başına ölçülen VRAM (1900 MiB tavanı), KV önbelleği test sonuçları (f16 10/10, q8_0 10/10, q4_0 1/10) ve llama-swap yükleme-kapatma döngüsü](docs/img/overview.svg)
 
@@ -100,6 +100,16 @@ Vulkan'da `-c 8192` ile `q4_0` KV önbelleği `coder-1.5b`'de ağır tekrar dön
 
 Yöntemin tamamı, düşük kaynaklı yalnız-CPU ONNX OCR değerlendirmesi dahil, [`docs/benchmarks.md`](docs/benchmarks.md)'de (İngilizce).
 
+### 5. Standart kütüphaneli Rust araçları ve parite
+
+`rust/` kasası üçüncü taraf bağımlılık olmadan `vram-fit` ve `kv-handover-proxy` araçlarını sağlar. Belgelenen Windows test düzeneğinde `vram-fit` süreç başlangıcı ve ayrıştırma ortancası **23,09 ms**, örneklenen en yüksek çalışma kümesi **3,8 MiB** ölçüldü; Python karşılığı **130,56 ms** ve **27,2 MiB** idi. Sonuç alanlarında **0 fark** bulundu. Rust ikili boyutları `vram-fit` için 192 KB, `kv-handover-proxy` için 268 KB. Rust testleri **15/15 PASS**, Python parite testleri **8/8 PASS**; `clippy` temiz. Bunlar yerel test düzeneği ölçümleridir, taşınabilir performans iddiası değildir. Ayrıntılar: [`rust/README.md`](rust/README.md).
+
+`vram-fit` iki KV önbelleği için varsayılan olarak `q8_0` seçer. Açıkça `--ctv q4_0` verilirse gözlenen Vulkan tekrar döngüsü riski için uyarı verir. Python `draft_and_patch.py` öz testi `SELF_TEST OK` çıktısı verir; test kümesinde dört başarısızlık yolu testi bulunur.
+
+### 6. Ayrı ASUS CUDA/Vulkan gözlemleri
+
+Ayrı raporlanan ASUS GTX 850M (`sm_50`, `llama.cpp` `e922afc`) üzerinde CUDA istem işleme hızı `coder-1.5b` için 5,83 kat, `qwen35-4b-iq3-cuda` için 5,95 kat ölçüldü; üretim hızı sırasıyla 0,97 ve 1,02 kattı. `minicpm5-2b` Vulkan'da kaldı: istem hızı 4,12 kat olsa da üretim hızı 0,92 kattı. Bunlar donanıma özgü gözlemlerdir; deponun varsayılan arka uç önerisi değildir. Kaynak notlar [`rust/README.md`](rust/README.md)'de özetlenmiştir.
+
 ---
 
 ## Depo içeriği
@@ -113,6 +123,7 @@ Yöntemin tamamı, düşük kaynaklı yalnız-CPU ONNX OCR değerlendirmesi dahi
 │   └── llama-swap.example.yaml   # 5 profilli 2 GB VRAM llama-swap şablonu
 ├── docs/
 │   └── benchmarks.md             # KV önbelleği, VRAM bütçesi, gölge derleme ve CPU OCR yöntemi
+├── rust/                         # std-only vram-fit ve kv-handover-proxy araçları
 ├── src/
 │   └── draft_and_patch.py        # Yalnız stdlib: taslak-ve-yama ve çok adaylı hakem iskeleti
 └── systemd/

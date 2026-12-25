@@ -8,7 +8,7 @@
 
 > **TL;DR:** Configuration templates and measured benchmarks for 5 model profiles (4 text LLMs + 1 VLM) under a **1900 MiB VRAM ceiling** on a 2014 2 GB GPU (GTX 850M, Linux + Vulkan), with **0 MiB idle VRAM** (`33–34 °C`) via `llama-swap` process teardown.
 
-Reference setup for multi-model local inference on legacy low-VRAM hardware with `llama.cpp` (Vulkan) and `llama-swap`. Includes a 5-profile swap configuration, A/B measurements of `q4_0` KV cache repetition loops, a stdlib-only draft-and-patch script and `systemd` units.
+Reference setup for multi-model local inference on legacy low-VRAM hardware with `llama.cpp` (Vulkan) and `llama-swap`. Includes a 5-profile swap configuration, stdlib-only Python and Rust tools, A/B measurements of `q4_0` KV cache repetition loops, and `systemd` units. KV defaults to `q8_0`; use `q4_0` only by explicit choice and heed its warning.
 
 ![Measured VRAM per model profile under a 1900 MiB ceiling, KV cache test results (f16 10/10, q8_0 10/10, q4_0 1/10) and the llama-swap load and teardown cycle](docs/img/overview.svg)
 
@@ -100,6 +100,16 @@ Under Vulkan at `-c 8192`, `q4_0` KV cache caused severe repetition loops (`for 
 
 See [`docs/benchmarks.md`](docs/benchmarks.md) for the full methodology, including low-resource CPU-only ONNX OCR evaluation.
 
+### 5. Standard-library Rust tools and parity
+
+The `rust/` crate provides `vram-fit` and `kv-handover-proxy` without third-party dependencies. On the documented Windows fixture, `vram-fit` measured **23.09 ms** median process-start-plus-parse and **3.8 MiB** sampled peak working set, versus Python's **130.56 ms** and **27.2 MiB**. The comparison had **0 differing result fields**. Rust binaries measured 192 KB (`vram-fit`) and 268 KB (`kv-handover-proxy`). Rust tests: **15/15 PASS**; Python parity tests: **8/8 PASS**; `clippy` clean. These are local fixture measurements, not portable performance claims. See [`rust/README.md`](rust/README.md).
+
+`vram-fit` defaults to `q8_0` for both KV caches. Explicit `--ctv q4_0` emits a warning due to observed Vulkan repetition-loop risk. The Python `draft_and_patch.py` self-test prints `SELF_TEST OK`; its suite includes four failure-path tests.
+
+### 6. Separate ASUS CUDA/Vulkan observations
+
+On the separately reported ASUS GTX 850M (`sm_50`, `llama.cpp` `e922afc`), CUDA prompt processing measured 5.83x for `coder-1.5b` and 5.95x for `qwen35-4b-iq3-cuda`; generation was 0.97x and 1.02x respectively. `minicpm5-2b` stayed on Vulkan: its prompt rate was 4.12x, but generation was 0.92x. These are hardware-specific observations, not this repository's default backend recommendation. Full notes: [`rust/README.md`](rust/README.md).
+
 ---
 
 ## Repository Contents
@@ -113,6 +123,7 @@ See [`docs/benchmarks.md`](docs/benchmarks.md) for the full methodology, includi
 │   └── llama-swap.example.yaml   # 5-profile 2 GB VRAM llama-swap template
 ├── docs/
 │   └── benchmarks.md             # KV cache, VRAM budget, shadow build & CPU OCR methodology
+├── rust/                         # std-only vram-fit and kv-handover-proxy
 ├── src/
 │   └── draft_and_patch.py        # Stdlib-only Draft-and-Patch & Multi-Candidate Arbiter skeleton
 └── systemd/

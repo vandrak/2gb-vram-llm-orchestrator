@@ -237,6 +237,82 @@ def self_test() -> int:
     assert arb_res["status"] == "ok", f"multi_candidate_arbiter failed: {arb_res}"
     assert arb_res["selected_candidate"] == 1, f"expected candidate 1: {arb_res}"
 
+    # Failure-case coverage via generate_fn.
+    # 1) Empty draft response must not be treated as success even if patch returns valid code.
+    empty_calls: List[str] = []
+
+    def mock_empty_draft(model: str, _messages: List[Dict[str, str]], _temp: float) -> Dict[str, Any]:
+        empty_calls.append(model)
+        if model == "coder-1.5b":
+            return {"content": ""}
+        return {"content": "```python\ndef add(a, b):\n    return a + b\n```"}
+
+    empty_res = draft_and_patch(task_spec="add", filename="add.py", generate_fn=mock_empty_draft)
+    assert empty_res["path"] == "patch", f"empty draft should fall through to patch: {empty_res}"
+    assert empty_res["initial_error"] == "Empty code output", f"unexpected empty error: {empty_res}"
+    assert empty_calls == ["coder-1.5b", "patch-4b"], f"unexpected calls for empty draft: {empty_calls}"
+
+    # 2) Empty response on both models must be reported as failed, not ok.
+    empty_both_calls: List[str] = []
+
+    def mock_empty_both(model: str, _messages: List[Dict[str, str]], _temp: float) -> Dict[str, Any]:
+        empty_both_calls.append(model)
+        return {"content": ""}
+
+    empty_both_res = draft_and_patch(task_spec="add", filename="add.py", generate_fn=mock_empty_both)
+    assert empty_both_res["status"] == "failed", f"empty responses must fail: {empty_both_res}"
+    assert empty_both_res["validation"]["ok"] is False, f"empty validation must be false: {empty_both_res}"
+    assert empty_both_calls == ["coder-1.5b", "patch-4b"], f"unexpected calls for empty both: {empty_both_calls}"
+
+    # 3) Two broken JSON outputs (draft then patch) must not succeed.
+    broken_calls: List[str] = []
+
+    def mock_broken_json(model: str, _messages: List[Dict[str, str]], _temp: float) -> Dict[str, Any]:
+        broken_calls.append(model)
+        return {"content": "{not valid json" if model == "coder-1.5b" else "{still not valid"}
+
+    broken_res = draft_and_patch(task_spec="json", filename="data.json", generate_fn=mock_broken_json)
+    assert broken_res["status"] == "failed", f"broken JSON must fail: {broken_res}"
+    assert broken_res["validation"]["ok"] is False, f"broken JSON validation must be false: {broken_res}"
+    assert broken_res["validation"]["validator"] == "json.loads", f"unexpected validator: {broken_res}"
+    assert broken_res["initial_error"], f"initial JSON error must be recorded: {broken_res}"
+    assert broken_calls == ["coder-1.5b", "patch-4b"], f"unexpected calls for broken JSON: {broken_calls}"
+
+    # 4) All candidates rejected by rule_fn -> failed with no selected candidate.
+    reject_calls: List[str] = []
+
+    def mock_reject(_model: str, _messages: List[Dict[str, str]], _temp: float) -> Dict[str, Any]:
+        reject_calls.append(_model)
+        return {"content": "```python\ndef rejected(x):\n    return x\n```"}
+
+    reject_res = multi_candidate_arbiter(
+        task_spec="Write square(x) returning x * x.",
+        filename="square.py",
+        rule_fn=lambda code: "x * x" in code,
+        num_candidates=3,
+        generate_fn=mock_reject,
+    )
+    assert reject_res["status"] == "failed", f"all rejected candidates must fail: {reject_res}"
+    assert reject_res["selected_candidate"] is None, f"no candidate should be selected: {reject_res}"
+    assert reject_res["attempts"] == 3, f"expected 3 attempts: {reject_res}"
+    assert len(reject_res["errors"]) == 3, f"expected 3 rejection errors: {reject_res}"
+    assert all("Rejected by rule_fn" in e for e in reject_res["errors"]), f"unexpected errors: {reject_res}"
+    assert len(reject_calls) == 3, f"expected 3 mock calls, got {reject_calls}"
+
+    # 5) Valid Python on the first draft must succeed and never call the patch model.
+    first_ok_calls: List[str] = []
+
+    def mock_first_ok(model: str, _messages: List[Dict[str, str]], _temp: float) -> Dict[str, Any]:
+        first_ok_calls.append(model)
+        return {"content": "```python\ndef add(a, b):\n    return a + b\n```"}
+
+    first_ok_res = draft_and_patch(task_spec="add", filename="add.py", generate_fn=mock_first_ok)
+    assert first_ok_res["status"] == "ok", f"first-try valid Python must succeed: {first_ok_res}"
+    assert first_ok_res["path"] == "draft", f"expected draft path: {first_ok_res}"
+    assert first_ok_res["model"] == "coder-1.5b", f"unexpected model: {first_ok_res}"
+    assert first_ok_res["validation"]["ok"] is True, f"validation must be true: {first_ok_res}"
+    assert first_ok_calls == ["coder-1.5b"], f"patch-4b must not be called: {first_ok_calls}"
+
     print(
         f"SELF_TEST OK draft_and_patch={dp_res['path']}({dp_res['model']}) "
         f"arbiter_candidate={arb_res['selected_candidate']}"

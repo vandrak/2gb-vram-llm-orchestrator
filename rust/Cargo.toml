@@ -1,0 +1,12 @@
+﻿[package]
+name = "micro-vram-edge-node-rust"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "vram-fit"
+path = "src/bin/vram_fit.rs"
+
+[[bin]]
+name = "kv-handover-proxy"
+path = "src/bin/kv_handover_proxy.rs"
