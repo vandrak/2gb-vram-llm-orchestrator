@@ -2,7 +2,7 @@
 
 # 2gb-vram-llm-orchestrator
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) ![VRAM ≤ 1900 MiB](https://img.shields.io/badge/VRAM-%E2%89%A4%201900%20MiB-76B900) ![llama.cpp Vulkan](https://img.shields.io/badge/llama.cpp-Vulkan-AC162C) ![Python stdlib](https://img.shields.io/badge/python-stdlib-3776AB)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) ![VRAM ≤ 1900 MiB](https://img.shields.io/badge/VRAM-%E2%89%A4%201900%20MiB-76B900) ![llama.cpp Vulkan](https://img.shields.io/badge/llama.cpp-Vulkan-AC162C) ![Python stdlib](https://img.shields.io/badge/python-stdlib-3776AB) [![Rust CI](https://github.com/vandrak/2gb-vram-llm-orchestrator/actions/workflows/rust.yml/badge.svg)](https://github.com/vandrak/2gb-vram-llm-orchestrator/actions/workflows/rust.yml) ![Rust std-only](https://img.shields.io/badge/rust-std--only-DEA584)
 
 [Türkçe](README.tr.md)
 
@@ -102,9 +102,39 @@ See [`docs/benchmarks.md`](docs/benchmarks.md) for the full methodology, includi
 
 ### 5. Standard-library Rust tools and parity
 
-The `rust/` crate provides `vram-fit` and `kv-handover-proxy` without third-party dependencies. On the documented Windows fixture, `vram-fit` measured **23.09 ms** median process-start-plus-parse and **3.8 MiB** sampled peak working set, versus Python's **130.56 ms** and **27.2 MiB**. The comparison had **0 differing result fields**. Rust binaries measured 192 KB (`vram-fit`) and 268 KB (`kv-handover-proxy`). Rust tests: **15/15 PASS**; Python parity tests: **8/8 PASS**; `clippy` clean. These are local fixture measurements, not portable performance claims. See [`rust/README.md`](rust/README.md).
+The `rust/` crate provides `vram-fit` and `kv-handover-proxy` without third-party dependencies. On the documented Windows fixture, `vram-fit` measured **23.09 ms** median process-start-plus-parse and **3.8 MiB** sampled peak working set, versus Python's **130.56 ms** and **27.2 MiB** — **5.65x faster** and **7.16x lower memory**, with **0 differing result fields**. Rust binaries measured 192 KB (`vram-fit`) and 268 KB (`kv-handover-proxy`). Rust tests: **23/23 PASS** (21 unit + 2 CLI); Python parity tests: **8/8 PASS**; `clippy` clean. These are local fixture measurements, not portable performance claims. See [`rust/README.md`](rust/README.md).
+
+![Horizontal bar chart: process start plus GGUF parse median 130.56 ms in Python vs 23.09 ms in Rust (5.65x faster); sampled peak working set 27.2 MiB vs 3.8 MiB (7.16x lower); Rust binary size 192 KB for vram-fit and 268 KB for kv-handover-proxy](docs/img/benchmark-rust.svg)
+
+**New in v2.0.0:**
+
+- **Architecture-agnostic GGUF planning:** `vram-fit` reads `general.architecture` (`llama`, `qwen2`, `qwen3`, `gemma2`, `deepseek2`), accepts per-layer `attention.head_count_kv` arrays (`U64Array`), caps KV tokens at `attention.sliding_window` for sliding-window models (`gemma2`), computes MLA KV size from `attention.kv_lora_rank + attention.qk_rope_head_dim` (`deepseek2`), and maps GGUF tensor type 20 to `"IQ4_NL"` (fix). The GGUF handling is an MIT-licensed adaptation of `gguf-parser-go`.
+- **`kv-handover-proxy` health and TTL cleanup:** adds `GET /health` → `{"status":"ok","service":"kv-handover-proxy"}` and `cleanup_stale_kv_dirs`, which removes only `kv-handover-*` temporary files/directories older than the given TTL and leaves newer entries and other files alone. The proxy is an MIT-licensed adaptation of `llama-swap`.
+- **Prebuilt static binaries:** every `v2.0.0` [Release](https://github.com/vandrak/2gb-vram-llm-orchestrator/releases/tag/v2.0.0) publishes `vram-fit` and `kv-handover-proxy` for Linux x86_64 (static musl) and Windows x86_64 (`+crt-static`), plus `SHA256SUMS.txt`. The workflow builds with `cargo build --release --locked` and zero third-party crates.
 
 `vram-fit` defaults to `q8_0` for both KV caches. Explicit `--ctv q4_0` emits a warning due to observed Vulkan repetition-loop risk. The Python `draft_and_patch.py` self-test prints `SELF_TEST OK`; its suite includes four failure-path tests.
+
+#### Download prebuilt v2.0.0 binaries
+
+```bash
+# Linux x86_64 (static musl)
+base=https://github.com/vandrak/2gb-vram-llm-orchestrator/releases/download/v2.0.0
+curl -LO "$base/vram-fit-v2.0.0-linux-x86_64-musl.tar.gz"
+curl -LO "$base/kv-handover-proxy-v2.0.0-linux-x86_64-musl.tar.gz"
+curl -LO "$base/SHA256SUMS.txt"
+sha256sum -c SHA256SUMS.txt --ignore-missing
+tar -xzf vram-fit-v2.0.0-linux-x86_64-musl.tar.gz
+```
+
+```powershell
+# Windows x86_64 (+crt-static)
+$base = "https://github.com/vandrak/2gb-vram-llm-orchestrator/releases/download/v2.0.0"
+Invoke-WebRequest "$base/vram-fit-v2.0.0-windows-x86_64.zip" -OutFile vram-fit.zip
+Invoke-WebRequest "$base/SHA256SUMS.txt" -OutFile SHA256SUMS.txt
+Expand-Archive vram-fit.zip -DestinationPath .
+```
+
+Or build from source: `cd rust && cargo build --release --locked` (Rust stable, zero external crates).
 
 ### 6. Separate ASUS CUDA/Vulkan observations
 

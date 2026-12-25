@@ -2,7 +2,7 @@
 
 # 2gb-vram-llm-orchestrator
 
-[![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-blue)](LICENSE) ![VRAM ≤ 1900 MiB](https://img.shields.io/badge/VRAM-%E2%89%A4%201900%20MiB-76B900) ![llama.cpp Vulkan](https://img.shields.io/badge/llama.cpp-Vulkan-AC162C) ![Python stdlib](https://img.shields.io/badge/python-stdlib-3776AB)
+[![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-blue)](LICENSE) ![VRAM ≤ 1900 MiB](https://img.shields.io/badge/VRAM-%E2%89%A4%201900%20MiB-76B900) ![llama.cpp Vulkan](https://img.shields.io/badge/llama.cpp-Vulkan-AC162C) ![Python stdlib](https://img.shields.io/badge/python-stdlib-3776AB) [![Rust CI](https://github.com/vandrak/2gb-vram-llm-orchestrator/actions/workflows/rust.yml/badge.svg)](https://github.com/vandrak/2gb-vram-llm-orchestrator/actions/workflows/rust.yml) ![Rust std-only](https://img.shields.io/badge/rust-std--only-DEA584)
 
 [English](README.md)
 
@@ -102,9 +102,39 @@ Yöntemin tamamı, düşük kaynaklı yalnız-CPU ONNX OCR değerlendirmesi dahi
 
 ### 5. Standart kütüphaneli Rust araçları ve parite
 
-`rust/` kasası üçüncü taraf bağımlılık olmadan `vram-fit` ve `kv-handover-proxy` araçlarını sağlar. Belgelenen Windows test düzeneğinde `vram-fit` süreç başlangıcı ve ayrıştırma ortancası **23,09 ms**, örneklenen en yüksek çalışma kümesi **3,8 MiB** ölçüldü; Python karşılığı **130,56 ms** ve **27,2 MiB** idi. Sonuç alanlarında **0 fark** bulundu. Rust ikili boyutları `vram-fit` için 192 KB, `kv-handover-proxy` için 268 KB. Rust testleri **15/15 PASS**, Python parite testleri **8/8 PASS**; `clippy` temiz. Bunlar yerel test düzeneği ölçümleridir, taşınabilir performans iddiası değildir. Ayrıntılar: [`rust/README.md`](rust/README.md).
+`rust/` kasası üçüncü taraf bağımlılık olmadan `vram-fit` ve `kv-handover-proxy` araçlarını sağlar. Belgelenen Windows test düzeneğinde `vram-fit` süreç başlangıcı ve ayrıştırma ortancası **23,09 ms**, örneklenen en yüksek çalışma kümesi **3,8 MiB** ölçüldü; Python karşılığı **130,56 ms** ve **27,2 MiB** idi — **5,65 kat daha hızlı** ve **7,16 kat daha az bellek**, sonuç alanlarında **0 fark**. Rust ikili boyutları `vram-fit` için 192 KB, `kv-handover-proxy` için 268 KB. Rust testleri **23/23 PASS** (21 birim + 2 CLI), Python parite testleri **8/8 PASS**; `clippy` temiz. Bunlar yerel test düzeneği ölçümleridir, taşınabilir performans iddiası değildir. Ayrıntılar: [`rust/README.md`](rust/README.md).
+
+![Yatay çubuk grafik: süreç başlangıcı ve GGUF ayrıştırma ortancası Python'da 130,56 ms, Rust'ta 23,09 ms (5,65 kat hızlı); örneklenen en yüksek çalışma kümesi 27,2 MiB'a karşı 3,8 MiB (7,16 kat düşük); Rust ikili boyutu vram-fit için 192 KB, kv-handover-proxy için 268 KB](docs/img/benchmark-rust.svg)
+
+**v2.0.0 yenilikleri:**
+
+- **Mimari-bağımsız GGUF planlama:** `vram-fit` artık `general.architecture` değerini (`llama`, `qwen2`, `qwen3`, `gemma2`, `deepseek2`) okur, katman başına `attention.head_count_kv` dizilerini (`U64Array`) kabul eder, kayan pencere modellerinde (`gemma2`) KV jetonlarını `attention.sliding_window` ile sınırlar, MLA KV boyutunu `attention.kv_lora_rank + attention.qk_rope_head_dim` üzerinden hesaplar (`deepseek2`) ve GGUF tensör türü 20'yi `"IQ4_NL"` olarak eşler (düzeltme). GGUF işleme kodu `gguf-parser-go` projesinin MIT lisanslı uyarlamasıdır.
+- **`kv-handover-proxy` sağlık ucu ve TTL temizliği:** `GET /health` → `{"status":"ok","service":"kv-handover-proxy"}` ucu eklendi. `cleanup_stale_kv_dirs` yalnızca verilen TTL'den eski `kv-handover-*` geçici dosya/klasörlerini siler; yeni girdilere ve diğer dosyalara dokunmaz. Proxy, `llama-swap` projesinin MIT lisanslı uyarlamasıdır.
+- **Hazır statik ikililer:** Her `v2.0.0` [Release](https://github.com/vandrak/2gb-vram-llm-orchestrator/releases/tag/v2.0.0) sürümü `vram-fit` ve `kv-handover-proxy` için Linux x86_64 (statik musl) ve Windows x86_64 (`+crt-static`) ikililerini `SHA256SUMS.txt` ile yayımlar. İş akışı `cargo build --release --locked` ile ve sıfır üçüncü taraf crate kullanarak derler.
 
 `vram-fit` iki KV önbelleği için varsayılan olarak `q8_0` seçer. Açıkça `--ctv q4_0` verilirse gözlenen Vulkan tekrar döngüsü riski için uyarı verir. Python `draft_and_patch.py` öz testi `SELF_TEST OK` çıktısı verir; test kümesinde dört başarısızlık yolu testi bulunur.
+
+#### Hazır v2.0.0 ikililerini indir
+
+```bash
+# Linux x86_64 (statik musl)
+base=https://github.com/vandrak/2gb-vram-llm-orchestrator/releases/download/v2.0.0
+curl -LO "$base/vram-fit-v2.0.0-linux-x86_64-musl.tar.gz"
+curl -LO "$base/kv-handover-proxy-v2.0.0-linux-x86_64-musl.tar.gz"
+curl -LO "$base/SHA256SUMS.txt"
+sha256sum -c SHA256SUMS.txt --ignore-missing
+tar -xzf vram-fit-v2.0.0-linux-x86_64-musl.tar.gz
+```
+
+```powershell
+# Windows x86_64 (+crt-static)
+$base = "https://github.com/vandrak/2gb-vram-llm-orchestrator/releases/download/v2.0.0"
+Invoke-WebRequest "$base/vram-fit-v2.0.0-windows-x86_64.zip" -OutFile vram-fit.zip
+Invoke-WebRequest "$base/SHA256SUMS.txt" -OutFile SHA256SUMS.txt
+Expand-Archive vram-fit.zip -DestinationPath .
+```
+
+Kaynaktan derlemek için: `cd rust && cargo build --release --locked` (kararlı Rust, harici crate yok).
 
 ### 6. Ayrı ASUS CUDA/Vulkan gözlemleri
 
