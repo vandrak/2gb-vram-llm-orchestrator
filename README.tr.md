@@ -2,15 +2,53 @@
 
 # 2gb-vram-llm-orchestrator
 
-[![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-blue)](LICENSE) ![VRAM ≤ 1900 MiB](https://img.shields.io/badge/VRAM-%E2%89%A4%201900%20MiB-76B900) ![llama.cpp Vulkan](https://img.shields.io/badge/llama.cpp-Vulkan-AC162C) ![Python stdlib](https://img.shields.io/badge/python-stdlib-3776AB) [![Rust CI](https://github.com/vandrak/2gb-vram-llm-orchestrator/actions/workflows/rust.yml/badge.svg)](https://github.com/vandrak/2gb-vram-llm-orchestrator/actions/workflows/rust.yml) ![Rust std-only](https://img.shields.io/badge/rust-std--only-DEA584)
+[![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-blue)](LICENSE) ![VRAM ≤ 1900 MiB](https://img.shields.io/badge/VRAM-%E2%89%A4%201900%20MiB-76B900) ![llama.cpp Vulkan](https://img.shields.io/badge/llama.cpp-Vulkan-AC162C) ![Rust std-only](https://img.shields.io/badge/rust-std--only-DEA584) [![Rust CI](https://github.com/vandrak/2gb-vram-llm-orchestrator/actions/workflows/rust.yml/badge.svg)](https://github.com/vandrak/2gb-vram-llm-orchestrator/actions/workflows/rust.yml) ![Python isteğe bağlı](https://img.shields.io/badge/python-optional%20stdlib-3776AB)
 
 [English](README.md)
 
-> **Kısaca:** 2014 yapımı 2 GB'lık bir GPU'da (GTX 850M, Linux + Vulkan) **1900 MiB VRAM tavanı** altında 5 model profili (4 metin modeli + 1 görsel-dil modeli) için yapılandırma şablonları ve ölçümler. `llama-swap` süreci kapattığı için boşta **0 MiB VRAM** (`33–34 °C`).
+> **Kısaca:** Rust öncelikli kurulum ve 2014 yapımı 2 GB'lık bir GPU'da (GTX 850M, Linux + Vulkan) **1900 MiB VRAM tavanı** altında 5 model profili (4 metin modeli + 1 görsel-dil modeli) için ölçümler. `llama-swap` süreci kapattığı için boşta **0 MiB VRAM** (`33–34 °C`).
 
-`llama.cpp` (Vulkan) ve `llama-swap` ile eski, düşük VRAM'li donanımda birden çok yerel modeli çalıştırmak için örnek kurulum. 5 profilli takas yapılandırması, yalnız standart kütüphaneyi kullanan Python ve Rust araçları, `q4_0` KV önbelleği A/B ölçümü ve `systemd` birimleri içerir. Varsayılan KV türü `q8_0`'dır; `q4_0` yalnız açık seçimle, uyarısı dikkate alınarak kullanılmalıdır.
+Birincil araçlar `rust/` altındaki sıfır bağımlılıklı Rust CLI ikilileri **`vram-fit`** (GGUF VRAM/aktarım planlayıcı) ve **`kv-handover-proxy`** (KV aktarım proxy'si); statik **v2.0.0** sürüm ikilileri olarak yayımlanır. Depoda 5 profilli `llama-swap` yapılandırması, `q4_0` KV önbelleği tekrar döngülerinin A/B ölçümü ve `systemd` birimleri bulunur. KV varsayılanı `q8_0`'dır; `q4_0` yalnız açık seçimle, uyarısı dikkate alınarak kullanılmalıdır. `src/` altındaki Python standart kütüphane betikleri yalnız **isteğe bağlı referans/yardımcı** olarak kalır.
 
 ![Model profili başına ölçülen VRAM (1900 MiB tavanı), KV önbelleği test sonuçları (f16 10/10, q8_0 10/10, q4_0 1/10) ve llama-swap yükleme-kapatma döngüsü](docs/img/overview.svg)
+
+## Hızlı başlangıç: Rust statik ikilileri (v2.0.0)
+
+`vram-fit` ve `kv-handover-proxy` yalnız Rust standart kütüphanesiyle derlenen, üçüncü taraf crate kullanmayan ikililerdir. Hazır v2.0.0 sürüm varlıklarını indirin ya da kaynaktan derleyin ve doğrudan çalıştırın — Python gerekmez.
+
+```bash
+# Linux x86_64 (statik musl)
+base=https://github.com/vandrak/2gb-vram-llm-orchestrator/releases/download/v2.0.0
+curl -LO "$base/vram-fit-v2.0.0-linux-x86_64-musl.tar.gz"
+curl -LO "$base/kv-handover-proxy-v2.0.0-linux-x86_64-musl.tar.gz"
+curl -LO "$base/SHA256SUMS.txt"
+sha256sum -c SHA256SUMS.txt --ignore-missing
+tar -xzf vram-fit-v2.0.0-linux-x86_64-musl.tar.gz
+tar -xzf kv-handover-proxy-v2.0.0-linux-x86_64-musl.tar.gz
+```
+
+```powershell
+# Windows x86_64 (+crt-static)
+$base = "https://github.com/vandrak/2gb-vram-llm-orchestrator/releases/download/v2.0.0"
+Invoke-WebRequest "$base/vram-fit-v2.0.0-windows-x86_64.zip" -OutFile vram-fit.zip
+Invoke-WebRequest "$base/kv-handover-proxy-v2.0.0-windows-x86_64.zip" -OutFile kv-handover-proxy.zip
+Invoke-WebRequest "$base/SHA256SUMS.txt" -OutFile SHA256SUMS.txt
+Expand-Archive vram-fit.zip -DestinationPath .
+Expand-Archive kv-handover-proxy.zip -DestinationPath .
+```
+
+Kaynaktan derlemek için: `cd rust && cargo build --release --locked` (kararlı Rust, harici crate yok).
+
+```bash
+# Bir GGUF için VRAM / aktarım planla (varsayılan: q8_0 KV; --ctv q4_0 uyarır)
+./vram-fit MODEL.gguf --vram-mib 1920 --ctx 4096 --backend auto --format json
+
+# KV aktarım proxy'sini çalıştır
+./kv-handover-proxy --cuda-url http://127.0.0.1:8081 --vulkan-url http://127.0.0.1:8082
+# GET /health -> {"status":"ok","service":"kv-handover-proxy"}
+```
+
+Sıradaki adım: `llama.cpp`'yi Vulkan ile derleyin (`-DGGML_NATIVE=ON -DGGML_CPU_REPACK=ON`) ve `configs/llama-swap.example.yaml` dosyasını `~/.config/llama-swap/config.yaml` olarak kopyalayıp `/path/to/...` yollarını değiştirin. İsteğe bağlı Python referans yardımcısı: `python3 src/draft_and_patch.py --self-test` (`SELF_TEST OK` yazar).
 
 ## Yapay zekâ ajanınla kur
 
@@ -24,7 +62,9 @@ https://github.com/vandrak/2gb-vram-llm-orchestrator deposundaki kurulumu bu mak
    /path/to/... yollarını makinemdeki llama.cpp ve model dosyalarıyla doldur, -ngl ve KV önbellek
    türünü VRAM'ime göre seç (2 GB için ≤ 1900 MiB tavanı, q4_0 KV kullanma).
    Dosyayı yazmadan önce bana göster.
-4. `python3 src/draft_and_patch.py --self-test` çalıştır; "SELF_TEST OK" yazmalı.
+4. v2.0.0 statik Rust ikilileri `vram-fit` ve `kv-handover-proxy`'yi indir veya derle
+   (README Hızlı başlangıç) ve `vram-fit`'i bir GGUF dosyamda --vram-mib 1920 ile çalıştır.
+   Python `src/draft_and_patch.py --self-test` yalnız isteğe bağlı referanstır.
 5. systemd birimlerini kurmadan, servis başlatmadan ve model indirmeden önce benden onay al.
 ```
 
@@ -114,27 +154,9 @@ Yöntemin tamamı, düşük kaynaklı yalnız-CPU ONNX OCR değerlendirmesi dahi
 
 `vram-fit` iki KV önbelleği için varsayılan olarak `q8_0` seçer. Açıkça `--ctv q4_0` verilirse gözlenen Vulkan tekrar döngüsü riski için uyarı verir. Python `draft_and_patch.py` öz testi `SELF_TEST OK` çıktısı verir; test kümesinde dört başarısızlık yolu testi bulunur.
 
-#### Hazır v2.0.0 ikililerini indir
+#### Hazır v2.0.0 ikilileri
 
-```bash
-# Linux x86_64 (statik musl)
-base=https://github.com/vandrak/2gb-vram-llm-orchestrator/releases/download/v2.0.0
-curl -LO "$base/vram-fit-v2.0.0-linux-x86_64-musl.tar.gz"
-curl -LO "$base/kv-handover-proxy-v2.0.0-linux-x86_64-musl.tar.gz"
-curl -LO "$base/SHA256SUMS.txt"
-sha256sum -c SHA256SUMS.txt --ignore-missing
-tar -xzf vram-fit-v2.0.0-linux-x86_64-musl.tar.gz
-```
-
-```powershell
-# Windows x86_64 (+crt-static)
-$base = "https://github.com/vandrak/2gb-vram-llm-orchestrator/releases/download/v2.0.0"
-Invoke-WebRequest "$base/vram-fit-v2.0.0-windows-x86_64.zip" -OutFile vram-fit.zip
-Invoke-WebRequest "$base/SHA256SUMS.txt" -OutFile SHA256SUMS.txt
-Expand-Archive vram-fit.zip -DestinationPath .
-```
-
-Kaynaktan derlemek için: `cd rust && cargo build --release --locked` (kararlı Rust, harici crate yok).
+İndirme komutları (Linux x86_64 statik musl, Windows x86_64 `+crt-static`, `SHA256SUMS.txt`) ve kaynaktan derleme (`cd rust && cargo build --release --locked`) için yukarıdaki [Hızlı başlangıç: Rust statik ikilileri (v2.0.0)](#hızlı-başlangıç-rust-statik-ikilileri-v200) bölümüne bakın.
 
 ### 6. Ayrı ASUS CUDA/Vulkan gözlemleri
 
@@ -180,14 +202,12 @@ Ayrı raporlanan ASUS GTX 850M (`sm_50`, `llama.cpp` `e922afc`) üzerinde CUDA i
    systemctl --user daemon-reload
    systemctl --user enable --now llama-swap.service edge-health.service
    ```
-4. **Orkestrasyon iskeletini çevrimdışı doğrulayın:**
+4. **Rust planlayıcısını çevrimdışı doğrulayın:**
    ```bash
-   python3 src/draft_and_patch.py --self-test
+   ./vram-fit MODEL.gguf --vram-mib 1920 --ctx 4096 --backend auto --format json
+   ./kv-handover-proxy --help
    ```
-   Beklenen çıktı:
-   ```text
-   SELF_TEST OK draft_and_patch=patch(patch-4b) arbiter_candidate=1
-   ```
+   İsteğe bağlı Python referans yardımcısı (gerekli değil): `python3 src/draft_and_patch.py --self-test` çıktısı `SELF_TEST OK draft_and_patch=patch(patch-4b) arbiter_candidate=1`.
 5. **Sağlık yoklamasını kontrol edin (`GET http://127.0.0.1:8081/health`):** yanıt `llama_swap` birim durumunu, port bilgisini, boş diski ve GPU sıcaklık/VRAM değerlerini JSON olarak verir. Örnek yanıt [README.md](README.md)'de.
 
 ---

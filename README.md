@@ -2,15 +2,53 @@
 
 # 2gb-vram-llm-orchestrator
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) ![VRAM ≤ 1900 MiB](https://img.shields.io/badge/VRAM-%E2%89%A4%201900%20MiB-76B900) ![llama.cpp Vulkan](https://img.shields.io/badge/llama.cpp-Vulkan-AC162C) ![Python stdlib](https://img.shields.io/badge/python-stdlib-3776AB) [![Rust CI](https://github.com/vandrak/2gb-vram-llm-orchestrator/actions/workflows/rust.yml/badge.svg)](https://github.com/vandrak/2gb-vram-llm-orchestrator/actions/workflows/rust.yml) ![Rust std-only](https://img.shields.io/badge/rust-std--only-DEA584)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) ![VRAM ≤ 1900 MiB](https://img.shields.io/badge/VRAM-%E2%89%A4%201900%20MiB-76B900) ![llama.cpp Vulkan](https://img.shields.io/badge/llama.cpp-Vulkan-AC162C) ![Rust std-only](https://img.shields.io/badge/rust-std--only-DEA584) [![Rust CI](https://github.com/vandrak/2gb-vram-llm-orchestrator/actions/workflows/rust.yml/badge.svg)](https://github.com/vandrak/2gb-vram-llm-orchestrator/actions/workflows/rust.yml) ![Python optional](https://img.shields.io/badge/python-optional%20stdlib-3776AB)
 
 [Türkçe](README.tr.md)
 
-> **TL;DR:** Configuration templates and measured benchmarks for 5 model profiles (4 text LLMs + 1 VLM) under a **1900 MiB VRAM ceiling** on a 2014 2 GB GPU (GTX 850M, Linux + Vulkan), with **0 MiB idle VRAM** (`33–34 °C`) via `llama-swap` process teardown.
+> **TL;DR:** Rust-first setup and measured benchmarks for 5 model profiles (4 text LLMs + 1 VLM) under a **1900 MiB VRAM ceiling** on a 2014 2 GB GPU (GTX 850M, Linux + Vulkan), with **0 MiB idle VRAM** (`33–34 °C`) via `llama-swap` process teardown.
 
-Reference setup for multi-model local inference on legacy low-VRAM hardware with `llama.cpp` (Vulkan) and `llama-swap`. Includes a 5-profile swap configuration, stdlib-only Python and Rust tools, A/B measurements of `q4_0` KV cache repetition loops, and `systemd` units. KV defaults to `q8_0`; use `q4_0` only by explicit choice and heed its warning.
+The primary tools are the zero-dependency Rust CLI binaries **`vram-fit`** (GGUF VRAM/offload planner) and **`kv-handover-proxy`** (KV handover proxy) in `rust/`, published as static **v2.0.0** release binaries. Includes the 5-profile `llama-swap` configuration, A/B measurements of `q4_0` KV cache repetition loops, and `systemd` units. KV defaults to `q8_0`; use `q4_0` only by explicit choice and heed its warning. The Python stdlib scripts in `src/` remain as an **optional reference/helper** only.
 
 ![Measured VRAM per model profile under a 1900 MiB ceiling, KV cache test results (f16 10/10, q8_0 10/10, q4_0 1/10) and the llama-swap load and teardown cycle](docs/img/overview.svg)
+
+## Quickstart: Rust static binaries (v2.0.0)
+
+`vram-fit` and `kv-handover-proxy` are std-only Rust binaries with zero third-party crates. Download the prebuilt v2.0.0 release assets or build from source, then run them directly — no Python required.
+
+```bash
+# Linux x86_64 (static musl)
+base=https://github.com/vandrak/2gb-vram-llm-orchestrator/releases/download/v2.0.0
+curl -LO "$base/vram-fit-v2.0.0-linux-x86_64-musl.tar.gz"
+curl -LO "$base/kv-handover-proxy-v2.0.0-linux-x86_64-musl.tar.gz"
+curl -LO "$base/SHA256SUMS.txt"
+sha256sum -c SHA256SUMS.txt --ignore-missing
+tar -xzf vram-fit-v2.0.0-linux-x86_64-musl.tar.gz
+tar -xzf kv-handover-proxy-v2.0.0-linux-x86_64-musl.tar.gz
+```
+
+```powershell
+# Windows x86_64 (+crt-static)
+$base = "https://github.com/vandrak/2gb-vram-llm-orchestrator/releases/download/v2.0.0"
+Invoke-WebRequest "$base/vram-fit-v2.0.0-windows-x86_64.zip" -OutFile vram-fit.zip
+Invoke-WebRequest "$base/kv-handover-proxy-v2.0.0-windows-x86_64.zip" -OutFile kv-handover-proxy.zip
+Invoke-WebRequest "$base/SHA256SUMS.txt" -OutFile SHA256SUMS.txt
+Expand-Archive vram-fit.zip -DestinationPath .
+Expand-Archive kv-handover-proxy.zip -DestinationPath .
+```
+
+Or build from source: `cd rust && cargo build --release --locked` (Rust stable, zero external crates).
+
+```bash
+# Plan VRAM / offload for a GGUF (defaults: q8_0 KV; --ctv q4_0 warns)
+./vram-fit MODEL.gguf --vram-mib 1920 --ctx 4096 --backend auto --format json
+
+# Run the KV handover proxy
+./kv-handover-proxy --cuda-url http://127.0.0.1:8081 --vulkan-url http://127.0.0.1:8082
+# GET /health -> {"status":"ok","service":"kv-handover-proxy"}
+```
+
+Next: build `llama.cpp` with Vulkan (`-DGGML_NATIVE=ON -DGGML_CPU_REPACK=ON`) and copy `configs/llama-swap.example.yaml` to `~/.config/llama-swap/config.yaml`, replacing `/path/to/...` entries. Optional Python reference helper: `python3 src/draft_and_patch.py --self-test` (prints `SELF_TEST OK`).
 
 ## Set it up with your AI agent
 
@@ -24,7 +62,9 @@ Adapt the setup from https://github.com/vandrak/2gb-vram-llm-orchestrator to thi
    fill the /path/to/... entries with my llama.cpp binary and model files, and pick -ngl and the
    KV cache type for my VRAM (≤ 1900 MiB ceiling on 2 GB, never q4_0 KV).
    Show me the file before writing it.
-4. Run `python3 src/draft_and_patch.py --self-test`; it should print "SELF_TEST OK".
+4. Download or build the v2.0.0 static Rust binaries `vram-fit` and `kv-handover-proxy`
+   (see the README Quickstart) and run `vram-fit` on one of my GGUF files with --vram-mib 1920
+   to check the plan. Python `src/draft_and_patch.py --self-test` is optional reference only.
 5. Ask me before installing systemd units, starting services or downloading models.
 ```
 
@@ -114,27 +154,9 @@ The `rust/` crate provides `vram-fit` and `kv-handover-proxy` without third-part
 
 `vram-fit` defaults to `q8_0` for both KV caches. Explicit `--ctv q4_0` emits a warning due to observed Vulkan repetition-loop risk. The Python `draft_and_patch.py` self-test prints `SELF_TEST OK`; its suite includes four failure-path tests.
 
-#### Download prebuilt v2.0.0 binaries
+#### Prebuilt v2.0.0 binaries
 
-```bash
-# Linux x86_64 (static musl)
-base=https://github.com/vandrak/2gb-vram-llm-orchestrator/releases/download/v2.0.0
-curl -LO "$base/vram-fit-v2.0.0-linux-x86_64-musl.tar.gz"
-curl -LO "$base/kv-handover-proxy-v2.0.0-linux-x86_64-musl.tar.gz"
-curl -LO "$base/SHA256SUMS.txt"
-sha256sum -c SHA256SUMS.txt --ignore-missing
-tar -xzf vram-fit-v2.0.0-linux-x86_64-musl.tar.gz
-```
-
-```powershell
-# Windows x86_64 (+crt-static)
-$base = "https://github.com/vandrak/2gb-vram-llm-orchestrator/releases/download/v2.0.0"
-Invoke-WebRequest "$base/vram-fit-v2.0.0-windows-x86_64.zip" -OutFile vram-fit.zip
-Invoke-WebRequest "$base/SHA256SUMS.txt" -OutFile SHA256SUMS.txt
-Expand-Archive vram-fit.zip -DestinationPath .
-```
-
-Or build from source: `cd rust && cargo build --release --locked` (Rust stable, zero external crates).
+See [Quickstart: Rust static binaries (v2.0.0)](#quickstart-rust-static-binaries-v200) above for the release download commands (Linux x86_64 static musl, Windows x86_64 `+crt-static`, `SHA256SUMS.txt`) and the source build (`cd rust && cargo build --release --locked`).
 
 ### 6. Separate ASUS CUDA/Vulkan observations
 
@@ -180,14 +202,12 @@ On the separately reported ASUS GTX 850M (`sm_50`, `llama.cpp` `e922afc`), CUDA 
    systemctl --user daemon-reload
    systemctl --user enable --now llama-swap.service edge-health.service
    ```
-4. **Verify Orchestration Skeleton Offline:**
+4. **Verify the Rust Planner Offline:**
    ```bash
-   python3 src/draft_and_patch.py --self-test
+   ./vram-fit MODEL.gguf --vram-mib 1920 --ctx 4096 --backend auto --format json
+   ./kv-handover-proxy --help
    ```
-   Expected output:
-   ```text
-   SELF_TEST OK draft_and_patch=patch(patch-4b) arbiter_candidate=1
-   ```
+   Optional Python reference helper (not required): `python3 src/draft_and_patch.py --self-test` prints `SELF_TEST OK draft_and_patch=patch(patch-4b) arbiter_candidate=1`.
 5. **Check Node Health Probe (`GET http://127.0.0.1:8081/health`):**
    ```json
    {

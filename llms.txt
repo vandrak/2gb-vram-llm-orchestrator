@@ -1,6 +1,6 @@
 # 2gb-vram-llm-orchestrator
 
-> Reference setup and measured benchmarks for running 5 local model profiles (4 LLMs + 1 VLM) on a 2 GB VRAM GPU (GTX 850M, Linux, llama.cpp with Vulkan) under a 1900 MiB ceiling. llama-swap with `exclusive: true` and a 120 s idle ttl tears the llama-server process down, so idle VRAM is 0 MiB. MIT licensed.
+> Rust-first reference setup and measured benchmarks for running 5 local model profiles (4 LLMs + 1 VLM) on a 2 GB VRAM GPU (GTX 850M, Linux, llama.cpp with Vulkan) under a 1900 MiB ceiling. Primary tools are the zero-dependency Rust CLI binaries `vram-fit` and `kv-handover-proxy` (std-only, static v2.0.0 release binaries). llama-swap with `exclusive: true` and a 120 s idle ttl tears the llama-server process down, so idle VRAM is 0 MiB. Python scripts in `src/` are optional reference/helper only. MIT licensed.
 
 ## Key facts
 
@@ -8,28 +8,35 @@
 - q4_0 KV cache on Vulkan at -c 8192 passed 1/10 deterministic coding tasks (repetition loops); f16 and q8_0 passed 10/10. Do not use q4_0 KV.
 - 4 GB VRAM is not measured.
 
-## Rust tools (v2.0.0, std-only, zero third-party crates)
+## Primary Rust CLI (v2.0.0, std-only, zero third-party crates)
 
-- `vram-fit`: architecture-agnostic GGUF planner reading `general.architecture` (`llama`, `qwen2`, `qwen3`, `gemma2`, `deepseek2`), per-layer `attention.head_count_kv` arrays (`U64Array`), `attention.sliding_window` KV token cap, MLA KV sizing (`attention.kv_lora_rank + attention.qk_rope_head_dim` for `deepseek2`), and tensor type 20 mapped to `IQ4_NL`. MIT-licensed adaptation of `gguf-parser-go`.
-- `kv-handover-proxy`: adds `GET /health` (`{"status":"ok","service":"kv-handover-proxy"}`) and TTL-based `cleanup_stale_kv_dirs` for `kv-handover-*` temporary entries. MIT-licensed adaptation of `llama-swap`.
+- `vram-fit`: architecture-agnostic GGUF planner reading `general.architecture` (`llama`, `qwen2`, `qwen3`, `gemma2`, `deepseek2`), per-layer `attention.head_count_kv` arrays (`U64Array`), `attention.sliding_window` KV token cap, MLA KV sizing (`attention.kv_lora_rank + attention.qk_rope_head_dim` for `deepseek2`), and tensor type 20 mapped to `IQ4_NL`. Defaults to `q8_0` KV; `--ctv q4_0` warns. MIT-licensed adaptation of `gguf-parser-go`. Usage: `./vram-fit MODEL.gguf --vram-mib 1920 --ctx 4096 --backend auto --format json`.
+- `kv-handover-proxy`: adds `GET /health` (`{"status":"ok","service":"kv-handover-proxy"}`) and TTL-based `cleanup_stale_kv_dirs` for `kv-handover-*` temporary entries. MIT-licensed adaptation of `llama-swap`. Usage: `./kv-handover-proxy --cuda-url http://127.0.0.1:8081 --vulkan-url http://127.0.0.1:8082`.
 - Measured on a Windows fixture: Python 130.56 ms -> Rust 23.09 ms (5.65x faster), peak working set 27.2 MiB -> 3.8 MiB (7.16x lower), binaries 192 KB (`vram-fit`) / 268 KB (`kv-handover-proxy`), 0 differing result fields.
-- Build: `cd rust && cargo build --release --locked`. Prebuilt v2.0.0 release binaries: Linux `x86_64-unknown-linux-musl` and Windows `x86_64-pc-windows-msvc` (`+crt-static`) with `SHA256SUMS.txt`: https://github.com/vandrak/2gb-vram-llm-orchestrator/releases/tag/v2.0.0
+- Install prebuilt v2.0.0 binaries (Linux `x86_64-unknown-linux-musl` tar.gz, Windows `x86_64-pc-windows-msvc` `+crt-static` zip, `SHA256SUMS.txt`): https://github.com/vandrak/2gb-vram-llm-orchestrator/releases/tag/v2.0.0
+- Build from source: `cd rust && cargo build --release --locked`.
 
-## Setup
+## Quickstart (Rust first)
 
-1. Build llama.cpp with Vulkan (`-DGGML_NATIVE=ON -DGGML_CPU_REPACK=ON`).
-2. Copy `configs/llama-swap.example.yaml` to `~/.config/llama-swap/config.yaml` and replace `/path/to/...`.
-3. Optional: user systemd units in `systemd/` (`systemctl --user enable --now llama-swap.service edge-health.service`).
-4. Check: `python3 src/draft_and_patch.py --self-test` prints `SELF_TEST OK draft_and_patch=patch(patch-4b) arbiter_candidate=1`.
-5. Health probe: `GET http://127.0.0.1:8081/health` (JSON: llama-swap unit state, port, disk, GPU temperature and VRAM).
+1. Download and extract `vram-fit` and `kv-handover-proxy` from the v2.0.0 release (or build with `cd rust && cargo build --release --locked`).
+2. Run `./vram-fit MODEL.gguf --vram-mib 1920 --ctx 4096 --backend auto --format json` to plan VRAM/offload for your GGUF.
+3. Build llama.cpp with Vulkan (`-DGGML_NATIVE=ON -DGGML_CPU_REPACK=ON`); copy `configs/llama-swap.example.yaml` to `~/.config/llama-swap/config.yaml` and replace `/path/to/...` entries.
+4. Run `./kv-handover-proxy --cuda-url http://127.0.0.1:8081 --vulkan-url http://127.0.0.1:8082`; check `GET /health`.
+5. Optional: user systemd units in `systemd/` (`systemctl --user enable --now llama-swap.service edge-health.service`).
+6. Health probe: `GET http://127.0.0.1:8081/health` (JSON: llama-swap unit state, port, disk, GPU temperature and VRAM).
+
+## Optional Python reference/helper
+
+- `src/draft_and_patch.py`: stdlib-only draft-and-patch and multi-candidate arbiter skeleton; optional reference, not required for the Rust CLI. Self-test: `python3 src/draft_and_patch.py --self-test` prints `SELF_TEST OK draft_and_patch=patch(patch-4b) arbiter_candidate=1`.
+- `systemd/edge-health.py`: stdlib-only read-only HTTP `/health` probe (optional).
 
 ## Files
 
 - [README.md](README.md) (English), [README.tr.md](README.tr.md) (Türkçe)
 - [configs/llama-swap.example.yaml](configs/llama-swap.example.yaml): 5-profile template
 - [docs/benchmarks.md](docs/benchmarks.md): methodology
-- [src/draft_and_patch.py](src/draft_and_patch.py): stdlib-only draft-and-patch and arbiter skeleton
 - [rust/README.md](rust/README.md): std-only `vram-fit` and `kv-handover-proxy` build, measurements and v2.0.0 release binaries
 - [docs/img/benchmark-rust.svg](docs/img/benchmark-rust.svg): measured Rust vs Python chart
+- [src/draft_and_patch.py](src/draft_and_patch.py): optional stdlib Python reference helper
 - [CHANGELOG.md](CHANGELOG.md): release history (`v2.0.0` - 2026-12-25)
 - [systemd/](systemd/): llama-swap, edge-health and weekly shadow-eval units
