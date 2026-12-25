@@ -66,7 +66,7 @@ jobs:
         run: |
           ICD=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -n1)
           ls -la /usr/share/vulkan/icd.d/ && test -n "${ICD}" && test -f "${ICD}"
-          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); p=d.get("library_path",""); print("ICD:",d.get("ICD"),"library:",p); assert "libvulkan_lvp.so" in p' "${ICD}"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); p=d.get("ICD",{}).get("library_path",""); print("ICD:",d.get("ICD"),"library:",p); assert "libvulkan_lvp.so" in p' "${ICD}"
           echo "VK_ICD_FILENAMES=${ICD}" >> "$GITHUB_ENV"
           echo "LAVAPIPE_ICD=PASS ${ICD}"
 
